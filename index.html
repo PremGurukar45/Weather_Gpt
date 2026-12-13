@@ -1,0 +1,305 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>WeatherGPT | AI Weather Assistant</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <header class="topbar">
+
+        <a href="#" class="brand">
+            <span class="brand-icon">🌤️</span>
+            <span>WeatherGPT</span>
+        </a>
+
+        <nav class="main-nav" id="mainNav">
+            <a href="#home" class="active">Home</a>
+            <a href="#forecast">Forecast</a>
+            <a href="#assistant">Chat</a>
+        </nav>
+
+        <button class="menu-toggle" id="menuToggle">
+            ☰
+        </button>
+
+    </header>
+
+
+    <main class="page-shell" id="home">
+
+        <section class="search-section">
+
+            <form class="search-form" id="searchForm">
+
+                <span class="search-symbol">⌕</span>
+
+                <input
+                    type="text"
+                    id="cityInput"
+                    placeholder="Enter city name..."
+                    value="Nagpur"
+                    required
+                >
+
+                <button type="submit" class="primary-button" id="searchButton">
+                    <span class="button-label">Search</span>
+                    <span class="button-spinner"></span>
+                </button>
+
+            </form>
+
+            <p id="statusMessage" class="search-hint">
+                Search for a city to view its latest weather.
+            </p>
+
+        </section>
+
+
+     
+        <section class="weather-panel panel">
+
+            <div class="panel-heading">
+
+                <h1>Current Weather</h1>
+
+                <span id="updatedAt">
+                    Waiting for weather data
+                </span>
+
+            </div>
+
+
+            <div class="current-weather">
+
+              
+                <div class="weather-visual">
+
+                    <div class="weather-emoji" id="currentIcon">
+                        🌤️
+                    </div>
+
+                    <span id="currentDescription" class="visual-caption">
+                        Search a city to begin
+                    </span>
+
+                </div>
+
+
+                
+                <div class="location-temperature">
+
+                    <div class="location-line">
+
+                        <span class="pin-icon">⌖</span>
+
+                        <h2 id="cityName">Nagpur</h2>
+
+                    </div>
+
+                    <p class="condition-text" id="conditionText">
+                        Weather overview
+                    </p>
+
+                    <div class="temperature-line">
+
+                        <span class="temperature" id="temperature">
+                            --
+                        </span>
+
+                        <span class="degree">°C</span>
+
+                    </div>
+
+                    <p class="feels-line">
+                        Feels like
+                        <strong id="feelsLike">--°C</strong>
+                    </p>
+
+                </div>
+
+
+                <div class="weather-stats">
+
+                    <div class="stat-row">
+
+                        <span class="stat-icon">💧</span>
+
+                        <div>
+                            <span class="stat-label">Humidity</span>
+                            <strong id="humidity">--%</strong>
+                        </div>
+
+                    </div>
+
+
+                    <div class="stat-row">
+
+                        <span class="stat-icon">〰</span>
+
+                        <div>
+                            <span class="stat-label">Wind Speed</span>
+                            <strong id="windSpeed">-- km/h</strong>
+                        </div>
+
+                    </div>
+
+
+                    <div class="stat-row">
+
+                        <span class="stat-icon">◉</span>
+
+                        <div>
+                            <span class="stat-label">Pressure</span>
+                            <strong id="pressure">-- hPa</strong>
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <section class="panel forecast-panel" id="forecast">
+
+            <div class="section-heading">
+
+                <div>
+                    <p class="eyebrow">PLAN AHEAD</p>
+                    <h2>5-Day Forecast</h2>
+                </div>
+
+                <span class="section-note">
+                    Daily high and low
+                </span>
+
+            </div>
+
+
+            <div class="forecast-grid" id="forecastGrid">
+
+                <div class="empty-state">
+                    Forecast will appear here after searching a city.
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <section class="panel assistant-panel" id="assistant">
+
+            <div class="assistant-heading">
+
+                <div class="assistant-avatar">
+                    ✦
+                </div>
+
+                <div>
+                    <h2>Ask WeatherGPT</h2>
+                    <p>Your personal weather assistant</p>
+                </div>
+
+                <span class="online-indicator">
+                    <i></i> Ready
+                </span>
+
+            </div>
+
+
+            <div class="chat-content">
+
+                <div class="chat-messages" id="chatMessages">
+
+                    <div class="message assistant-message">
+
+                        <span class="message-avatar">✦</span>
+
+                        <div class="message-body">
+
+                            <p>
+                                Hello! I'm WeatherGPT.
+                                Ask me about today's weather,
+                                rain chances or your upcoming trip.
+                            </p>
+
+                            <time>Just now</time>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <div class="suggestion-list">
+
+                    <button class="suggestion" type="button">
+                        Will it rain today?
+                    </button>
+
+                    <button class="suggestion" type="button">
+                        What should I wear?
+                    </button>
+
+                    <button class="suggestion" type="button">
+                        Show the 5-day forecast
+                    </button>
+
+                </div>
+
+                <form class="chat-form" id="chatForm">
+
+                    <input
+                        type="text"
+                        id="chatInput"
+                        placeholder="Ask anything about the weather..."
+                        autocomplete="off"
+                    >
+
+                    <button type="submit" class="send-button">
+                        ➤
+                    </button>
+
+                </form>
+
+                <p class="chat-footnote">
+                    WeatherGPT can make mistakes.
+                    Check official alerts for severe weather.
+                </p>
+
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <footer class="footer">
+
+        <span>WeatherGPT</span>
+
+        <span class="footer-divider">|</span>
+
+        <span>Your AI Weather Assistant</span>
+
+    </footer>
+
+
+    <script src="script.js"></script>
+
+</body>
+</html>
