@@ -1,4 +1,6 @@
 
+import logging
+
 import httpx
 from fastapi import HTTPException
 
@@ -6,8 +8,11 @@ from utils.location import get_coordinates
 from utils.weather_parser import get_weather_description
 
 
+logger = logging.getLogger(__name__)
+
 WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
-REQUEST_TIMEOUT = 20.0
+
+REQUEST_TIMEOUT = 30.0
 HOURLY_FORECAST_HOURS = 24
 FORECAST_DAYS = 7
 
@@ -23,7 +28,7 @@ async def get_weather(city: str) -> dict:
             detail="Please provide a city name.",
         )
 
-    # Resolve the city to geographic coordinates.
+    # Step 1: Find city coordinates.
     location = await get_coordinates(city)
 
     params = {
@@ -58,38 +63,64 @@ async def get_weather(city: str) -> dict:
         "timezone": "auto",
     }
 
+    # Step 2: Request weather data.
     try:
         async with httpx.AsyncClient(
-            timeout=REQUEST_TIMEOUT
+            timeout=REQUEST_TIMEOUT,
+            follow_redirects=True,
         ) as client:
             response = await client.get(
                 WEATHER_API_URL,
                 params=params,
             )
+
             response.raise_for_status()
             data = response.json()
 
     except httpx.TimeoutException as exc:
+        logger.exception("Open-Meteo request timed out for %s", city)
+
         raise HTTPException(
             status_code=503,
             detail="Weather request timed out. Please try again.",
         ) from exc
+
     except httpx.HTTPStatusError as exc:
+        # Diagnostic information for Render Application Logs.
+        logger.error(
+            "OPEN-METEO ERROR | City: %s | Status: %s | URL: %s | Response: %s",
+            city,
+            exc.response.status_code,
+            exc.request.url,
+            exc.response.text[:1000],
+        )
+
         raise HTTPException(
             status_code=502,
             detail="The weather provider returned an error.",
         ) from exc
+
     except httpx.RequestError as exc:
+        logger.exception(
+            "Unable to connect to Open-Meteo for %s: %s",
+            city,
+            str(exc),
+        )
+
         raise HTTPException(
             status_code=503,
             detail="Unable to connect to the weather provider.",
         ) from exc
+
     except ValueError as exc:
+        logger.exception("Invalid JSON received from Open-Meteo")
+
         raise HTTPException(
             status_code=502,
             detail="The weather provider returned invalid data.",
         ) from exc
 
+    # Step 3: Read current weather.
     try:
         current = data["current"]
         hourly = data["hourly"]
@@ -109,12 +140,14 @@ async def get_weather(city: str) -> dict:
         }
 
     except (KeyError, TypeError) as exc:
+        logger.exception("Open-Meteo returned incomplete current weather data")
+
         raise HTTPException(
             status_code=502,
             detail="The weather provider returned incomplete current data.",
         ) from exc
 
-    # Build the next 24 forecast hours.
+    # Step 4: Prepare the next 24 hours.
     hourly_times = hourly.get("time", [])
     hourly_temperatures = hourly.get("temperature_2m", [])
     hourly_feels_like = hourly.get("apparent_temperature", [])
@@ -163,16 +196,14 @@ async def get_weather(city: str) -> dict:
             "temperature_c": hourly_temperatures[index],
             "feels_like_c": hourly_feels_like[index],
             "humidity_percent": hourly_humidity[index],
-            "rain_probability_percent": (
-                hourly_rain_probability[index]
-            ),
+            "rain_probability_percent": hourly_rain_probability[index],
             "precipitation_mm": hourly_precipitation[index],
             "wind_speed_kmh": hourly_wind[index],
             "weather_code": code,
             "condition": get_weather_description(code),
         })
 
-    # Build the seven-day daily forecast.
+    # Step 5: Prepare the seven-day forecast.
     daily_dates = daily.get("time", [])
     daily_codes = daily.get("weather_code", [])
     daily_max = daily.get("temperature_2m_max", [])
@@ -207,6 +238,7 @@ async def get_weather(city: str) -> dict:
             "max_wind_speed_kmh": daily_max_wind[index],
         })
 
+    # Step 6: Return the final response.
     return {
         "location": location,
         "current": current_weather,
