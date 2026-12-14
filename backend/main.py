@@ -2,6 +2,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
 from routes.weather import router as weather_router
@@ -45,6 +46,15 @@ An AI-powered weather forecasting backend using Open-Meteo.
     redoc_url="/redoc",
     lifespan=lifespan,
 )
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https" + "://" + "weathergpt-frontend-vrgk.onrender.com"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 
 @app.get("/", tags=["System"])
