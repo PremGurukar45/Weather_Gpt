@@ -5,6 +5,11 @@ from datetime import datetime, timezone, timedelta
 import httpx
 from fastapi import HTTPException
 
+from services.weatherapi_service import (
+    get_weatherapi_data,
+    build_forecast_response,
+)
+
 from utils.location import get_coordinates
 from utils.weather_parser import get_weather_description
 
@@ -182,39 +187,36 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             except Exception:
                 logger.exception("Unable to save forecast cache in Neon")
 
-        except httpx.TimeoutException as exc:
-            if fallback_data is not None:
-                data = fallback_data
-                logger.warning(
-                    "Using previous forecast cache after timeout for %s",
-                    city,
-                )
-            else:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Weather forecast request timed out. Please try again.",
-                ) from exc
-
-        except httpx.HTTPStatusError as exc:
+        except (
+            httpx.TimeoutException,
+            httpx.HTTPStatusError,
+            httpx.RequestError,
+            ValueError,
+        ) as exc:
             logger.warning(
-                "Forecast provider returned status %s for %s",
-                exc.response.status_code,
+                "Open-Meteo forecast failed for %s: %s",
                 city,
+                str(exc),
             )
 
-            if fallback_data is not None:
-                data = fallback_data
-                logger.warning(
-                    "Using previous forecast cache for %s",
-                    city,
-                )
-            else:
-                raise HTTPException(
-                    status_code=502,
-                    detail="The weather provider returned an error.",
-                ) from exc
+            # Try WeatherAPI as the backup provider.
+            try:
+                logger.info("Trying WeatherAPI forecast backup for %s", city)
 
-        except httpx.RequestError as exc:
+                backup_data = await get_weatherapi_data(
+                    city,
+                    days=min(days, 3),
+                )
+
+                return build_forecast_response(
+                    backup_data,
+                    days=min(days, 3),
+                )
+
+            except Exception:
+                logger.exception("WeatherAPI forecast backup failed for %s", city)
+
+            # Use previously cached data if both providers fail.
             if fallback_data is not None:
                 data = fallback_data
                 logger.warning(
@@ -224,14 +226,8 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             else:
                 raise HTTPException(
                     status_code=503,
-                    detail="Unable to connect to the weather provider.",
+                    detail="Weather services are temporarily unavailable. Please try again later.",
                 ) from exc
-
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=502,
-                detail="The weather provider returned invalid forecast data.",
-            ) from exc
 
     # Step 7: Read forecast data.
     try:

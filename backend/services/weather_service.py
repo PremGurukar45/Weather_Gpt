@@ -5,6 +5,11 @@ from datetime import datetime, timezone, timedelta
 import httpx
 from fastapi import HTTPException
 
+from services.weatherapi_service import (
+    get_weatherapi_data,
+    build_weather_response,
+)
+
 from utils.location import get_coordinates
 from utils.weather_parser import get_weather_description
 
@@ -179,48 +184,41 @@ async def get_weather(city: str) -> dict:
                 str(exc),
             )
 
-            # Step 5: Use old Neon data if the provider fails.
+            # Step 5: Try WeatherAPI before using old cached data.
+            try:
+                logger.warning("Trying WeatherAPI backup for %s", city)
+                backup_data = await get_weatherapi_data(
+                    city,
+                    days=min(FORECAST_DAYS, 3),
+                )
+                weather_response = build_weather_response(backup_data)
+
+                weather_response["cache"] = {
+                    "is_cached": False,
+                    "fetched_at": weather_response["current"]["time"],
+                }
+
+                logger.info("WeatherAPI backup succeeded for %s", city)
+                return weather_response
+
+            except Exception:
+                logger.exception("WeatherAPI backup failed for %s", city)
+
+            # Step 6: Use old Neon data if both providers fail.
             if persistent_cache is not None:
                 data = persistent_cache["data"]
-
                 cache_info = {
                     "is_cached": True,
                     "fetched_at": persistent_cache["fetched_at"],
                 }
-
                 logger.warning(
                     "Serving previous cached weather data for %s",
                     city,
                 )
-
             else:
-                if isinstance(exc, httpx.TimeoutException):
-                    raise HTTPException(
-                        status_code=503,
-                        detail="Weather request timed out. Please try again.",
-                    ) from exc
-
-                if isinstance(exc, httpx.HTTPStatusError):
-                    logger.error(
-                        "Open-Meteo status: %s | Response: %s",
-                        exc.response.status_code,
-                        exc.response.text[:1000],
-                    )
-
-                    raise HTTPException(
-                        status_code=502,
-                        detail="The weather provider returned an error.",
-                    ) from exc
-
-                if isinstance(exc, httpx.RequestError):
-                    raise HTTPException(
-                        status_code=503,
-                        detail="Unable to connect to the weather provider.",
-                    ) from exc
-
                 raise HTTPException(
-                    status_code=502,
-                    detail="The weather provider returned invalid data.",
+                    status_code=503,
+                    detail="Weather services are temporarily unavailable. Please try again later.",
                 ) from exc
 
     # Step 6: Read current weather.
