@@ -4,6 +4,7 @@ from fastapi import HTTPException
 
 from utils.location import get_coordinates
 from utils.weather_parser import get_weather_description
+from services.weather_cache import make_cache_key, get_cached, set_cached
 
 
 WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
@@ -29,6 +30,7 @@ async def get_forecast(city: str, days: int = 7) -> dict:
         )
 
     try:
+        # Step 1: Find city coordinates.
         location = await get_coordinates(city)
 
         params = {
@@ -54,39 +56,53 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             "timezone": "auto",
         }
 
-        async with httpx.AsyncClient(
-            timeout=REQUEST_TIMEOUT
-        ) as client:
-            response = await client.get(
-                WEATHER_API_URL,
-                params=params,
-            )
-            response.raise_for_status()
-            data = response.json()
+        # Step 2: Check cache before requesting weather data.
+        cache_key = make_cache_key(WEATHER_API_URL, params)
+        data = await get_cached(cache_key)
+
+        if data is None:
+            async with httpx.AsyncClient(
+                timeout=REQUEST_TIMEOUT
+            ) as client:
+                response = await client.get(
+                    WEATHER_API_URL,
+                    params=params,
+                )
+
+                response.raise_for_status()
+                data = response.json()
+
+                # Save successful response for 10 minutes.
+                await set_cached(cache_key, data)
 
     except HTTPException:
         raise
+
     except httpx.TimeoutException as exc:
         raise HTTPException(
             status_code=503,
             detail="Weather forecast request timed out. Please try again.",
         ) from exc
+
     except httpx.HTTPStatusError as exc:
         raise HTTPException(
             status_code=502,
             detail="The weather provider returned an error.",
         ) from exc
+
     except httpx.RequestError as exc:
         raise HTTPException(
             status_code=503,
             detail="Unable to connect to the weather provider.",
         ) from exc
+
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(
             status_code=502,
             detail="Unable to process the requested location or forecast.",
         ) from exc
 
+    # Step 3: Read forecast data.
     try:
         daily = data["daily"]
         hourly = data["hourly"]
@@ -115,7 +131,7 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             detail="The weather provider returned incomplete forecast data.",
         ) from exc
 
-    # Build daily forecast records.
+    # Step 4: Build daily forecast records.
     daily_forecast = []
 
     daily_length = min(
@@ -142,7 +158,7 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             "max_wind_speed_kmh": max_winds[index],
         })
 
-    # Build hourly forecast records.
+    # Step 5: Build hourly forecast records.
     hourly_forecast = []
 
     hourly_length = min(
@@ -169,6 +185,7 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             "condition": get_weather_description(code),
         })
 
+    # Step 6: Return final forecast.
     return {
         "location": location,
         "forecast_days": len(daily_forecast),

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from utils.location import get_coordinates
 from utils.weather_parser import get_weather_description
-
+from services.weather_cache import make_cache_key, get_cached, set_cached
 
 logger = logging.getLogger(__name__)
 
@@ -62,64 +62,68 @@ async def get_weather(city: str) -> dict:
         "forecast_days": FORECAST_DAYS,
         "timezone": "auto",
     }
+    # Step 2: Check cache before requesting weather data.
+    cache_key = make_cache_key(WEATHER_API_URL, params)
+    data = await get_cached(cache_key)
 
-    # Step 2: Request weather data.
-    try:
-        async with httpx.AsyncClient(
-            timeout=REQUEST_TIMEOUT,
-            follow_redirects=True,
-        ) as client:
-            response = await client.get(
-                WEATHER_API_URL,
-                params=params,
+    if data is None:
+        try:
+            async with httpx.AsyncClient(
+                timeout=REQUEST_TIMEOUT,
+                follow_redirects=True,
+            ) as client:
+                response = await client.get(
+                    WEATHER_API_URL,
+                    params=params,
+                )
+
+                response.raise_for_status()
+                data = response.json()
+
+                # Save successful response for 10 minutes.
+                await set_cached(cache_key, data)
+
+        except httpx.TimeoutException as exc:
+            logger.exception("Open-Meteo request timed out for %s", city)
+
+            raise HTTPException(
+                status_code=503,
+                detail="Weather request timed out. Please try again.",
+            ) from exc
+
+        except httpx.HTTPStatusError as exc:
+            logger.error(
+                "OPEN-METEO ERROR | City: %s | Status: %s | URL: %s | Response: %s",
+                city,
+                exc.response.status_code,
+                exc.request.url,
+                exc.response.text[:1000],
             )
 
-            response.raise_for_status()
-            data = response.json()
+            raise HTTPException(
+                status_code=502,
+                detail="The weather provider returned an error.",
+            ) from exc
 
-    except httpx.TimeoutException as exc:
-        logger.exception("Open-Meteo request timed out for %s", city)
+        except httpx.RequestError as exc:
+            logger.exception(
+                "Unable to connect to Open-Meteo for %s: %s",
+                city,
+                str(exc),
+            )
 
-        raise HTTPException(
-            status_code=503,
-            detail="Weather request timed out. Please try again.",
-        ) from exc
+            raise HTTPException(
+                status_code=503,
+                detail="Unable to connect to the weather provider.",
+            ) from exc
 
-    except httpx.HTTPStatusError as exc:
-        # Diagnostic information for Render Application Logs.
-        logger.error(
-            "OPEN-METEO ERROR | City: %s | Status: %s | URL: %s | Response: %s",
-            city,
-            exc.response.status_code,
-            exc.request.url,
-            exc.response.text[:1000],
-        )
+        except ValueError as exc:
+            logger.exception("Invalid JSON received from Open-Meteo")
 
-        raise HTTPException(
-            status_code=502,
-            detail="The weather provider returned an error.",
-        ) from exc
-
-    except httpx.RequestError as exc:
-        logger.exception(
-            "Unable to connect to Open-Meteo for %s: %s",
-            city,
-            str(exc),
-        )
-
-        raise HTTPException(
-            status_code=503,
-            detail="Unable to connect to the weather provider.",
-        ) from exc
-
-    except ValueError as exc:
-        logger.exception("Invalid JSON received from Open-Meteo")
-
-        raise HTTPException(
-            status_code=502,
-            detail="The weather provider returned invalid data.",
-        ) from exc
-
+            raise HTTPException(
+                status_code=502,
+                detail="The weather provider returned invalid data.",
+            ) from exc
     # Step 3: Read current weather.
     try:
         current = data["current"]
