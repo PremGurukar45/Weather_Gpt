@@ -1,19 +1,49 @@
 
+import logging
+from datetime import datetime, timezone, timedelta
+
 import httpx
 from fastapi import HTTPException
 
 from utils.location import get_coordinates
 from utils.weather_parser import get_weather_description
-from services.weather_cache import make_cache_key, get_cached, set_cached
 
+from services.weather_cache import (
+    make_cache_key,
+    get_cached,
+    set_cached,
+)
+
+from services.persistent_weather_cache import (
+    get_persistent_cache,
+    save_persistent_cache,
+)
+
+logger = logging.getLogger(__name__)
 
 WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
 REQUEST_TIMEOUT = 20.0
 MAX_FORECAST_DAYS = 7
+CACHE_TTL = 600
+
+
+def is_cache_fresh(fetched_at: str) -> bool:
+    try:
+        saved_time = datetime.fromisoformat(fetched_at)
+
+        if saved_time.tzinfo is None:
+            saved_time = saved_time.replace(tzinfo=timezone.utc)
+
+        age = datetime.now(timezone.utc) - saved_time
+
+        return age <= timedelta(seconds=CACHE_TTL)
+
+    except (ValueError, TypeError):
+        return False
 
 
 async def get_forecast(city: str, days: int = 7) -> dict:
-    """Fetch daily and hourly forecasts from Open-Meteo."""
+    """Fetch forecasts using memory cache, Neon and provider fallback."""
 
     city = city.strip()
 
@@ -30,7 +60,6 @@ async def get_forecast(city: str, days: int = 7) -> dict:
         )
 
     try:
-        # Step 1: Find city coordinates.
         location = await get_coordinates(city)
 
         params = {
@@ -56,13 +85,44 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             "timezone": "auto",
         }
 
-        # Step 2: Check cache before requesting weather data.
         cache_key = make_cache_key(WEATHER_API_URL, params)
-        data = await get_cached(cache_key)
 
-        if data is None:
+    except HTTPException:
+        raise
+
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to process the requested location or forecast.",
+        ) from exc
+
+    data = None
+    persistent_cache = None
+
+    # Step 1: Check in-memory cache.
+    data = await get_cached(cache_key)
+
+    # Step 2: Check Neon if memory cache is empty.
+    if data is None:
+        try:
+            persistent_cache = get_persistent_cache(cache_key)
+        except Exception:
+            logger.exception("Unable to read forecast cache from Neon")
+
+        if persistent_cache is not None:
+            cached_data = persistent_cache["data"]
+            fetched_at = persistent_cache["fetched_at"]
+
+            if is_cache_fresh(fetched_at):
+                data = cached_data
+                await set_cached(cache_key, data)
+
+    # Step 3: Request fresh forecast if no fresh cache exists.
+    if data is None:
+        try:
             async with httpx.AsyncClient(
-                timeout=REQUEST_TIMEOUT
+                timeout=REQUEST_TIMEOUT,
+                follow_redirects=True,
             ) as client:
                 response = await client.get(
                     WEATHER_API_URL,
@@ -72,37 +132,61 @@ async def get_forecast(city: str, days: int = 7) -> dict:
                 response.raise_for_status()
                 data = response.json()
 
-                # Save successful response for 10 minutes.
-                await set_cached(cache_key, data)
+            await set_cached(cache_key, data)
 
-    except HTTPException:
-        raise
+            try:
+                save_persistent_cache(
+                    cache_key=cache_key,
+                    city=city,
+                    endpoint="forecast",
+                    data=data,
+                )
+            except Exception:
+                logger.exception("Unable to save forecast cache in Neon")
 
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Weather forecast request timed out. Please try again.",
-        ) from exc
+        except httpx.TimeoutException as exc:
+            if persistent_cache is not None:
+                data = persistent_cache["data"]
+                logger.warning("Using previous forecast cache for %s", city)
+            else:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Weather forecast request timed out. Please try again.",
+                ) from exc
 
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="The weather provider returned an error.",
-        ) from exc
+        except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "Forecast provider returned status %s for %s",
+                exc.response.status_code,
+                city,
+            )
 
-    except httpx.RequestError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Unable to connect to the weather provider.",
-        ) from exc
+            if persistent_cache is not None:
+                data = persistent_cache["data"]
+                logger.warning("Using previous forecast cache for %s", city)
+            else:
+                raise HTTPException(
+                    status_code=502,
+                    detail="The weather provider returned an error.",
+                ) from exc
 
-    except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Unable to process the requested location or forecast.",
-        ) from exc
+        except httpx.RequestError as exc:
+            if persistent_cache is not None:
+                data = persistent_cache["data"]
+                logger.warning("Using previous forecast cache for %s", city)
+            else:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Unable to connect to the weather provider.",
+                ) from exc
 
-    # Step 3: Read forecast data.
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="The weather provider returned invalid forecast data.",
+            ) from exc
+
+    # Step 4: Read forecast data.
     try:
         daily = data["daily"]
         hourly = data["hourly"]
@@ -131,7 +215,7 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             detail="The weather provider returned incomplete forecast data.",
         ) from exc
 
-    # Step 4: Build daily forecast records.
+    # Step 5: Build daily forecast.
     daily_forecast = []
 
     daily_length = min(
@@ -158,7 +242,7 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             "max_wind_speed_kmh": max_winds[index],
         })
 
-    # Step 5: Build hourly forecast records.
+    # Step 6: Build hourly forecast.
     hourly_forecast = []
 
     hourly_length = min(
@@ -185,7 +269,7 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             "condition": get_weather_description(code),
         })
 
-    # Step 6: Return final forecast.
+    # Step 7: Return forecast.
     return {
         "location": location,
         "forecast_days": len(daily_forecast),

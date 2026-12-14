@@ -1,12 +1,23 @@
 
 import logging
+from datetime import datetime, timezone, timedelta
 
 import httpx
 from fastapi import HTTPException
 
 from utils.location import get_coordinates
 from utils.weather_parser import get_weather_description
-from services.weather_cache import make_cache_key, get_cached, set_cached
+
+from services.weather_cache import (
+    make_cache_key,
+    get_cached,
+    set_cached,
+)
+
+from services.persistent_weather_cache import (
+    get_persistent_cache,
+    save_persistent_cache,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -15,10 +26,28 @@ WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
 REQUEST_TIMEOUT = 30.0
 HOURLY_FORECAST_HOURS = 24
 FORECAST_DAYS = 7
+CACHE_TTL = 600
+
+
+def is_cache_fresh(fetched_at: str) -> bool:
+    """Check whether persistent cached data is less than 10 minutes old."""
+
+    try:
+        saved_time = datetime.fromisoformat(fetched_at)
+
+        if saved_time.tzinfo is None:
+            saved_time = saved_time.replace(tzinfo=timezone.utc)
+
+        age = datetime.now(timezone.utc) - saved_time
+
+        return age <= timedelta(seconds=CACHE_TTL)
+
+    except (ValueError, TypeError):
+        return False
 
 
 async def get_weather(city: str) -> dict:
-    """Fetch and format current weather and forecasts for a city."""
+    """Fetch weather with memory cache, Neon persistence and fallback."""
 
     city = city.strip()
 
@@ -62,10 +91,48 @@ async def get_weather(city: str) -> dict:
         "forecast_days": FORECAST_DAYS,
         "timezone": "auto",
     }
-    # Step 2: Check cache before requesting weather data.
+
     cache_key = make_cache_key(WEATHER_API_URL, params)
+
+    data = None
+    cache_info = {
+        "is_cached": False,
+        "fetched_at": None,
+    }
+
+    # Step 2: Check in-memory cache.
     data = await get_cached(cache_key)
 
+    if data is not None:
+        cache_info = {
+            "is_cached": True,
+            "fetched_at": None,
+        }
+
+    # Step 3: Check persistent Neon cache.
+    persistent_cache = None
+
+    if data is None:
+        try:
+            persistent_cache = get_persistent_cache(cache_key)
+        except Exception:
+            logger.exception("Unable to read persistent weather cache")
+
+        if persistent_cache is not None:
+            cached_data = persistent_cache["data"]
+            fetched_at = persistent_cache["fetched_at"]
+
+            if is_cache_fresh(fetched_at):
+                data = cached_data
+
+                cache_info = {
+                    "is_cached": True,
+                    "fetched_at": fetched_at,
+                }
+
+                await set_cached(cache_key, data)
+
+    # Step 4: Request fresh data if no fresh cache exists.
     if data is None:
         try:
             async with httpx.AsyncClient(
@@ -80,51 +147,83 @@ async def get_weather(city: str) -> dict:
                 response.raise_for_status()
                 data = response.json()
 
-                # Save successful response for 10 minutes.
-                await set_cached(cache_key, data)
+            # Save successful response in memory.
+            await set_cached(cache_key, data)
 
-        except httpx.TimeoutException as exc:
-            logger.exception("Open-Meteo request timed out for %s", city)
+            # Save successful response permanently in Neon.
+            try:
+                save_persistent_cache(
+                    cache_key=cache_key,
+                    city=city,
+                    endpoint="weather",
+                    data=data,
+                )
+            except Exception:
+                logger.exception("Unable to save weather data in Neon")
 
-            raise HTTPException(
-                status_code=503,
-                detail="Weather request timed out. Please try again.",
-            ) from exc
+            cache_info = {
+                "is_cached": False,
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+            }
 
-        except httpx.HTTPStatusError as exc:
-            logger.error(
-                "OPEN-METEO ERROR | City: %s | Status: %s | URL: %s | Response: %s",
-                city,
-                exc.response.status_code,
-                exc.request.url,
-                exc.response.text[:1000],
-            )
+        except (
+            httpx.TimeoutException,
+            httpx.HTTPStatusError,
+            httpx.RequestError,
+            ValueError,
+        ) as exc:
 
-            raise HTTPException(
-                status_code=502,
-                detail="The weather provider returned an error.",
-            ) from exc
-
-        except httpx.RequestError as exc:
-            logger.exception(
-                "Unable to connect to Open-Meteo for %s: %s",
+            logger.warning(
+                "Open-Meteo request failed for %s: %s",
                 city,
                 str(exc),
             )
 
-            raise HTTPException(
-                status_code=503,
-                detail="Unable to connect to the weather provider.",
-            ) from exc
+            # Step 5: Use old Neon data if the provider fails.
+            if persistent_cache is not None:
+                data = persistent_cache["data"]
 
-        except ValueError as exc:
-            logger.exception("Invalid JSON received from Open-Meteo")
+                cache_info = {
+                    "is_cached": True,
+                    "fetched_at": persistent_cache["fetched_at"],
+                }
 
-            raise HTTPException(
-                status_code=502,
-                detail="The weather provider returned invalid data.",
-            ) from exc
-    # Step 3: Read current weather.
+                logger.warning(
+                    "Serving previous cached weather data for %s",
+                    city,
+                )
+
+            else:
+                if isinstance(exc, httpx.TimeoutException):
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Weather request timed out. Please try again.",
+                    ) from exc
+
+                if isinstance(exc, httpx.HTTPStatusError):
+                    logger.error(
+                        "Open-Meteo status: %s | Response: %s",
+                        exc.response.status_code,
+                        exc.response.text[:1000],
+                    )
+
+                    raise HTTPException(
+                        status_code=502,
+                        detail="The weather provider returned an error.",
+                    ) from exc
+
+                if isinstance(exc, httpx.RequestError):
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Unable to connect to the weather provider.",
+                    ) from exc
+
+                raise HTTPException(
+                    status_code=502,
+                    detail="The weather provider returned invalid data.",
+                ) from exc
+
+    # Step 6: Read current weather.
     try:
         current = data["current"]
         hourly = data["hourly"]
@@ -144,14 +243,14 @@ async def get_weather(city: str) -> dict:
         }
 
     except (KeyError, TypeError) as exc:
-        logger.exception("Open-Meteo returned incomplete current weather data")
+        logger.exception("Incomplete weather data received")
 
         raise HTTPException(
             status_code=502,
-            detail="The weather provider returned incomplete current data.",
+            detail="The weather provider returned incomplete data.",
         ) from exc
 
-    # Step 4: Prepare the next 24 hours.
+    # Step 7: Prepare the next 24 hours.
     hourly_times = hourly.get("time", [])
     hourly_temperatures = hourly.get("temperature_2m", [])
     hourly_feels_like = hourly.get("apparent_temperature", [])
@@ -207,7 +306,7 @@ async def get_weather(city: str) -> dict:
             "condition": get_weather_description(code),
         })
 
-    # Step 5: Prepare the seven-day forecast.
+    # Step 8: Prepare the seven-day forecast.
     daily_dates = daily.get("time", [])
     daily_codes = daily.get("weather_code", [])
     daily_max = daily.get("temperature_2m_max", [])
@@ -242,11 +341,12 @@ async def get_weather(city: str) -> dict:
             "max_wind_speed_kmh": daily_max_wind[index],
         })
 
-    # Step 6: Return the final response.
+    # Step 9: Return the final response.
     return {
         "location": location,
         "current": current_weather,
         "hourly": hourly_forecast,
         "daily": daily_forecast,
         "source": "Open-Meteo",
+        "cache": cache_info,
     }

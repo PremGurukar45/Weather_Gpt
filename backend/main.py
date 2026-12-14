@@ -1,10 +1,14 @@
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
+from services.persistent_weather_cache import init_weather_cache
+
 from routes.weather import router as weather_router
 from routes.forecast import router as forecast_router
 from routes.alerts import router as alerts_router
@@ -12,10 +16,18 @@ from routes.chat import router as chat_router
 from routes.locations import router as locations_router
 
 
+# Load local environment variables from backend/.env
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize the database whenever the backend starts.
+    # Initialize existing SQLite database.
     init_db()
+
+    # Initialize persistent Neon PostgreSQL cache.
+    init_weather_cache()
+
     yield
 
 
@@ -33,6 +45,7 @@ An AI-powered weather forecasting backend using Open-Meteo.
 - Weather alerts and advisories
 - Weather question-and-answer endpoint
 - Saved locations with SQLite persistence
+- Persistent weather caching with Neon PostgreSQL
 
 ## Documentation
 - Swagger UI: /docs
@@ -47,14 +60,16 @@ An AI-powered weather forecasting backend using Open-Meteo.
     lifespan=lifespan,
 )
 
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https" + "://" + "weathergpt-frontend-vrgk.onrender.com"],
+    allow_origins=[
+        "https://weathergpt-frontend-vrgk.onrender.com"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 
 @app.get("/", tags=["System"])
@@ -73,6 +88,7 @@ def health_check():
         "status": "ok",
         "message": "Backend is healthy",
         "database": "initialized",
+        "persistent_cache": "configured",
     }
 
 
