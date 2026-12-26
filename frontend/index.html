@@ -1,305 +1,600 @@
-
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>WeatherGPT | AI Weather Assistant</title>
+    <title>WeatherGPT — Intelligent Weather Platform</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
+    <div class="app-shell" id="appShell">
+        <!-- Mobile Sidebar Backdrop -->
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-    <header class="topbar">
+        <!-- Collapsible Navigation Sidebar -->
+        <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+            <div class="sidebar-header">
+                <a href="#" class="brand" id="brandLink" data-view-jump="dashboard">
+                    <span class="brand-logo" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2v2"/>
+                            <path d="m4.93 4.93 1.41 1.41"/>
+                            <path d="M20 12h2"/>
+                            <path d="m19.07 4.93-1.41 1.41"/>
+                            <path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/>
+                            <path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>
+                        </svg>
+                    </span>
+                    <span class="brand-text">
+                        <span class="brand-name">Weather<span>GPT</span></span>
+                        <span class="brand-sub">Forecasting Platform</span>
+                    </span>
+                </a>
 
-        <a href="#" class="brand">
-            <span class="brand-icon">🌤️</span>
-            <span>WeatherGPT</span>
-        </a>
-
-        <nav class="main-nav" id="mainNav">
-            <a href="#home" class="active">Home</a>
-            <a href="#forecast">Forecast</a>
-            <a href="#assistant">Chat</a>
-        </nav>
-
-        <button class="menu-toggle" id="menuToggle">
-            ☰
-        </button>
-
-    </header>
-
-
-    <main class="page-shell" id="home">
-
-        <section class="search-section">
-
-            <form class="search-form" id="searchForm">
-
-                <span class="search-symbol">⌕</span>
-
-                <input
-                    type="text"
-                    id="cityInput"
-                    placeholder="Enter city name..."
-                    value=""
-                    required
-                >
-
-                <button type="submit" class="primary-button" id="searchButton">
-                    <span class="button-label">Search</span>
-                    <span class="button-spinner"></span>
+                <button class="icon-btn sidebar-collapse-btn" id="sidebarCollapseBtn" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m15 18-6-6 6-6"/>
+                    </svg>
                 </button>
 
-            </form>
-
-            <p id="statusMessage" class="search-hint">
-                Search for a city to view its latest weather.
-            </p>
-
-        </section>
-
-
-     
-        <section class="weather-panel panel">
-
-            <div class="panel-heading">
-
-                <h1>Current Weather</h1>
-
-                <span id="updatedAt">
-                    Waiting for weather data
-                </span>
-
+                <button class="icon-btn sidebar-close" id="sidebarClose" type="button" aria-label="Close navigation">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 6 6 18M6 6l12 12"/>
+                    </svg>
+                </button>
             </div>
 
-
-            <div class="current-weather">
-
-              
-                <div class="weather-visual">
-
-                    <div class="weather-emoji" id="currentIcon">
-                        🌤️
-                    </div>
-
-                    <span id="currentDescription" class="visual-caption">
-                        Search a city to begin
-                    </span>
-
-                </div>
-
-
-                
-                <div class="location-temperature">
-
-                    <div class="location-line">
-
-                        <span class="pin-icon">⌖</span>
-
-                        <h2 id="cityName">Search a city</h2>
-
-                    </div>
-
-                    <p class="condition-text" id="conditionText">
-                        Weather overview
-                    </p>
-
-                    <div class="temperature-line">
-
-                        <span class="temperature" id="temperature">
-                            --
+            <nav class="sidebar-nav">
+                <div class="nav-group">
+                    <div class="nav-group-label">Overview</div>
+                    <button class="nav-item active" type="button" data-view="dashboard" title="Dashboard">
+                        <span class="nav-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="3" width="7" height="9" rx="1.5"/>
+                                <rect x="14" y="3" width="7" height="5" rx="1.5"/>
+                                <rect x="14" y="12" width="7" height="9" rx="1.5"/>
+                                <rect x="3" y="16" width="7" height="5" rx="1.5"/>
+                            </svg>
                         </span>
+                        <span class="nav-label">Dashboard</span>
+                    </button>
 
-                        <span class="degree">°C</span>
+                    <button class="nav-item" type="button" data-view="forecast" title="Weather Forecast">
+                        <span class="nav-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
+                                <path d="M8 19v2m4-4v4m4-2v2"/>
+                            </svg>
+                        </span>
+                        <span class="nav-label">Weather Forecast</span>
+                    </button>
 
-                    </div>
-
-                    <p class="feels-line">
-                        Feels like
-                        <strong id="feelsLike">--°C</strong>
-                    </p>
-
+                    <button class="nav-item" type="button" data-view="alerts" title="Weather Alerts">
+                        <span class="nav-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+                                <path d="M12 9v4"/>
+                                <path d="M12 17h.01"/>
+                            </svg>
+                        </span>
+                        <span class="nav-label">Weather Alerts</span>
+                        <span class="nav-badge" id="navAlertCount">0</span>
+                    </button>
                 </div>
 
+                <div class="nav-group">
+                    <div class="nav-group-label">Intelligence</div>
+                    <button class="nav-item" type="button" data-view="chat" title="WeatherGPT Chat">
+                        <span class="nav-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                                <path d="M8 10h8M8 14h4"/>
+                            </svg>
+                        </span>
+                        <span class="nav-label">WeatherGPT Chat</span>
+                    </button>
 
-                <div class="weather-stats">
+                    <button class="nav-item" type="button" data-view="locations" title="Saved Locations">
+                        <span class="nav-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                                <circle cx="12" cy="10" r="3"/>
+                            </svg>
+                        </span>
+                        <span class="nav-label">Saved Locations</span>
+                        <span class="nav-count" id="navLocationCount">0</span>
+                    </button>
+                </div>
 
-                    <div class="stat-row">
+                <div class="nav-group">
+                    <div class="nav-group-label">System</div>
+                    <button class="nav-item" type="button" data-view="settings" title="Settings">
+                        <span class="nav-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="3"/>
+                                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51.32.13.66.2 1 .2H21a2 2 0 1 1 0 4h-.09c-.34 0-.68.07-1 .2a1.65 1.65 0 0 0-1.51 1Z"/>
+                            </svg>
+                        </span>
+                        <span class="nav-label">Settings</span>
+                    </button>
+                </div>
+            </nav>
 
-                        <span class="stat-icon">💧</span>
+            <div class="sidebar-footer">
+                <div class="sidebar-status-card" id="sidebarStatusCard">
+                    <div class="status-row">
+                        <span class="status-dot offline" id="sidebarStatusDot"></span>
+                        <span class="status-label" id="sidebarStatusText">API Offline</span>
+                    </div>
+                    <div class="status-host" id="sidebarApiUrl">127.0.0.1:8000</div>
+                </div>
+            </div>
+        </aside>
 
+        <!-- Main Column -->
+        <div class="main-column">
+            <!-- Unified Top Header -->
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button class="icon-btn menu-toggle" id="menuToggle" type="button" aria-label="Open navigation">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+                            <path d="M4 6h16M4 12h16M4 18h16"/>
+                        </svg>
+                    </button>
+                    <div class="page-heading">
+                        <h1 id="pageTitle">Dashboard</h1>
+                        <div class="page-subline">
+                            <span class="city-indicator">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                                    <circle cx="12" cy="10" r="3"/>
+                                </svg>
+                                <span id="headerCityLabel">Nagpur</span>
+                            </span>
+                            <span class="dot-sep">•</span>
+                            <span id="liveClock">--:--</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="topbar-right">
+                    <form class="header-search" id="searchForm" autocomplete="off">
+                        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+                            <circle cx="11" cy="11" r="7"/>
+                            <path d="m20 20-3.5-3.5"/>
+                        </svg>
+                        <input type="text" id="cityInput" value="Nagpur" placeholder="Search city..." aria-label="Search city" required>
+                        <button type="submit" class="search-submit" id="searchButton">
+                            <span class="btn-label">Search</span>
+                            <span class="btn-spinner" aria-hidden="true"></span>
+                        </button>
+                    </form>
+
+                    <div class="health-chip offline" id="healthPill" title="Backend connection status">
+                        <span class="status-dot offline" id="healthDot"></span>
+                        <span id="healthLabel">Offline</span>
+                    </div>
+
+                    <div class="unit-toggle" role="group" aria-label="Temperature unit">
+                        <button type="button" class="unit-btn active" data-unit="C">°C</button>
+                        <button type="button" class="unit-btn" data-unit="F">°F</button>
+                    </div>
+
+                    <button class="icon-btn" type="button" data-view-jump="settings" title="Settings" aria-label="Open settings">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="3"/>
+                            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51.32.13.66.2 1 .2H21a2 2 0 1 1 0 4h-.09c-.34 0-.68.07-1 .2a1.65 1.65 0 0 0-1.51 1Z"/>
+                        </svg>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Inline API Status / Error Notice -->
+            <div class="status-banner-wrap">
+                <div class="status-banner" id="statusMessage" role="status">
+                    <span class="status-banner-text" id="statusBannerText">Checking backend connection at http://127.0.0.1:8000...</span>
+                    <button class="btn btn-secondary btn-sm" id="statusRetryBtn" type="button">Retry</button>
+                </div>
+            </div>
+
+            <!-- Main Content Views -->
+            <main class="content">
+                <!-- ================= 1. DASHBOARD ================= -->
+                <section class="view active" id="view-dashboard">
+                    <!-- Primary Current Weather Card -->
+                    <article class="card weather-hero">
+                        <div class="weather-hero-main">
+                            <div class="hero-icon-wrap" id="currentIcon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="4"/>
+                                    <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+                                </svg>
+                            </div>
+                            <div class="hero-temp-block">
+                                <div class="hero-city-row">
+                                    <h2 id="cityName">Nagpur</h2>
+                                    <span class="pill-badge" id="updatedAt">Waiting for data</span>
+                                </div>
+                                <div class="hero-temp-line">
+                                    <span class="hero-temp" id="temperature">--</span>
+                                    <span class="hero-unit" id="temperatureUnit">°C</span>
+                                </div>
+                                <p class="hero-condition">
+                                    <span id="conditionText">Backend telemetry unavailable</span>
+                                    <span class="dot-sep">•</span>
+                                    <span>Feels like <strong id="feelsLike">--°C</strong></span>
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="weather-hero-side">
+                            <div class="sun-times">
+                                <div class="sun-item">
+                                    <span class="sun-label">Sunrise</span>
+                                    <strong id="sunrise">--:--</strong>
+                                </div>
+                                <div class="sun-item">
+                                    <span class="sun-label">Sunset</span>
+                                    <strong id="sunset">--:--</strong>
+                                </div>
+                            </div>
+                            <div class="hero-actions">
+                                <button class="btn btn-amber" id="saveCurrentCityBtn" type="button">Save City</button>
+                                <button class="btn btn-primary" id="refreshTelemetryBtn" type="button">Refresh Weather</button>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- 4 Compact Weather Statistics Cards -->
+                    <div class="stats-grid">
+                        <article class="card stat-card">
+                            <div class="stat-head">
+                                <span class="stat-label">Humidity</span>
+                                <span class="stat-icon blue">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+                                    </svg>
+                                </span>
+                            </div>
+                            <div class="stat-value" id="humidity">--%</div>
+                            <div class="stat-hint">Relative humidity</div>
+                        </article>
+
+                        <article class="card stat-card">
+                            <div class="stat-head">
+                                <span class="stat-label">Wind Speed</span>
+                                <span class="stat-icon blue">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/>
+                                        <path d="M9.6 4.6A2 2 0 1 1 11 8H2"/>
+                                        <path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>
+                                    </svg>
+                                </span>
+                            </div>
+                            <div class="stat-value" id="windSpeed">-- km/h</div>
+                            <div class="stat-hint">Surface wind</div>
+                        </article>
+
+                        <article class="card stat-card">
+                            <div class="stat-head">
+                                <span class="stat-label">Pressure</span>
+                                <span class="stat-icon amber">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="m12 14 4-4"/>
+                                        <path d="M3.34 19a10 10 0 1 1 17.32 0"/>
+                                    </svg>
+                                </span>
+                            </div>
+                            <div class="stat-value" id="pressure">-- hPa</div>
+                            <div class="stat-hint">Atmospheric pressure</div>
+                        </article>
+
+                        <article class="card stat-card">
+                            <div class="stat-head">
+                                <span class="stat-label">Visibility</span>
+                                <span class="stat-icon amber">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+                                        <circle cx="12" cy="12" r="3"/>
+                                    </svg>
+                                </span>
+                            </div>
+                            <div class="stat-value" id="visibility">-- km</div>
+                            <div class="stat-hint">Horizontal range</div>
+                        </article>
+                    </div>
+
+                    <!-- 7-Day Forecast Strip -->
+                    <section class="section-block">
+                        <div class="section-header">
+                            <div>
+                                <h2>7-Day Forecast</h2>
+                                <p>Daily outlook for your selected location</p>
+                            </div>
+                            <button class="btn btn-secondary btn-sm" type="button" data-view-jump="forecast">View Details</button>
+                        </div>
+                        <div class="forecast-strip" id="forecastPreview">
+                            <div class="empty-state">Forecast data will appear once the backend is connected.</div>
+                        </div>
+                    </section>
+
+                    <!-- Alerts + Saved Locations Two-Column Split -->
+                    <div class="dashboard-split">
+                        <section class="card split-card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Weather Alerts</h3>
+                                    <p>Active warnings from <code>GET /alerts</code></p>
+                                </div>
+                                <button class="btn btn-secondary btn-sm" type="button" data-view-jump="alerts">All Alerts</button>
+                            </div>
+                            <div class="alerts-preview-list" id="alertsPreview">
+                                <div class="empty-state">Waiting for alert data from backend.</div>
+                            </div>
+                        </section>
+
+                        <section class="card split-card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Saved Locations</h3>
+                                    <p>Quick access to favorite cities</p>
+                                </div>
+                                <button class="btn btn-secondary btn-sm" type="button" data-view-jump="locations">Manage</button>
+                            </div>
+                            <div class="saved-mini-grid" id="savedLocationsPreview">
+                                <div class="empty-state">No saved locations loaded yet.</div>
+                            </div>
+                        </section>
+                    </div>
+                </section>
+
+                <!-- ================= 2. WEATHER FORECAST ================= -->
+                <section class="view" id="view-forecast">
+                    <div class="section-header">
                         <div>
-                            <span class="stat-label">Humidity</span>
-                            <strong id="humidity">--%</strong>
+                            <h2 id="forecastCityTitle">7-Day Forecast — Nagpur</h2>
+                            <p>Live daily forecast retrieved from <code>GET /forecast</code></p>
                         </div>
-
+                        <div class="segmented-control" role="group" aria-label="Forecast range">
+                            <button class="day-range-btn" type="button" data-days="3">3 Days</button>
+                            <button class="day-range-btn" type="button" data-days="5">5 Days</button>
+                            <button class="day-range-btn active" type="button" data-days="7">7 Days</button>
+                        </div>
                     </div>
 
+                    <!-- Temperature Trend Chart (Rendered dynamically from real API data) -->
+                    <article class="card trend-card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Temperature Trend</h3>
+                                <p>Daily maximum and minimum temperatures</p>
+                            </div>
+                            <div class="chart-legend">
+                                <span class="legend-item"><i class="dot-amber"></i> High</span>
+                                <span class="legend-item"><i class="dot-blue"></i> Low</span>
+                            </div>
+                        </div>
+                        <div class="trend-chart-container" id="trendChart">
+                            <div class="empty-state">Connect the backend to visualize temperature trends.</div>
+                        </div>
+                    </article>
 
-                    <div class="stat-row">
+                    <div class="forecast-grid" id="forecastGrid">
+                        <div class="empty-state">Forecast data will appear here once connected to the backend.</div>
+                    </div>
+                </section>
 
-                        <span class="stat-icon">〰</span>
-
+                <!-- ================= 3. WEATHER ALERTS ================= -->
+                <section class="view" id="view-alerts">
+                    <div class="section-header">
                         <div>
-                            <span class="stat-label">Wind Speed</span>
-                            <strong id="windSpeed">-- km/h</strong>
+                            <h2>Active Weather Alerts</h2>
+                            <p>Real-time warnings synced from <code>GET /alerts</code></p>
                         </div>
-
+                        <button class="btn btn-secondary btn-sm" id="refreshAlertsBtn" type="button">Refresh Alerts</button>
                     </div>
 
+                    <div class="stats-grid stats-3">
+                        <article class="card stat-card severity-box-severe">
+                            <span class="stat-label">Severe</span>
+                            <div class="stat-value" id="alertCountSevere">0</div>
+                        </article>
+                        <article class="card stat-card severity-box-moderate">
+                            <span class="stat-label">Moderate</span>
+                            <div class="stat-value" id="alertCountModerate">0</div>
+                        </article>
+                        <article class="card stat-card severity-box-info">
+                            <span class="stat-label">Informational</span>
+                            <div class="stat-value" id="alertCountInfo">0</div>
+                        </article>
+                    </div>
 
-                    <div class="stat-row">
+                    <article class="card">
+                        <div class="card-header">
+                            <h3>Alert Feed</h3>
+                            <span class="pill-badge" id="alertsUpdatedAt">Waiting</span>
+                        </div>
+                        <div class="alerts-grid" id="alertsList">
+                            <div class="empty-state">No alerts loaded. Connect your backend to check active warnings.</div>
+                        </div>
+                    </article>
+                </section>
 
-                        <span class="stat-icon">◉</span>
-
+                <!-- ================= 4. WEATHERGPT CHAT ================= -->
+                <section class="view" id="view-chat">
+                    <div class="section-header">
                         <div>
-                            <span class="stat-label">Pressure</span>
-                            <strong id="pressure">-- hPa</strong>
+                            <h2>WeatherGPT Assistant</h2>
+                            <p>Rule-based weather Q&amp;A powered by <code>POST /chat</code></p>
                         </div>
-
+                        <div class="header-inline-actions">
+                            <span class="pill-badge" id="chatContextCity">City: Nagpur</span>
+                            <button class="btn btn-secondary btn-sm" id="clearChatBtn" type="button">Clear History</button>
+                        </div>
                     </div>
 
-                </div>
+                    <article class="card chat-card">
+                        <div class="chat-messages" id="chatMessages"></div>
 
-            </div>
-
-        </section>
-
-        <section class="panel forecast-panel" id="forecast">
-
-            <div class="section-heading">
-
-                <div>
-                    <p class="eyebrow">PLAN AHEAD</p>
-                    <h2>5-Day Forecast</h2>
-                </div>
-
-                <span class="section-note">
-                    Daily high and low
-                </span>
-
-            </div>
-
-
-            <div class="forecast-grid" id="forecastGrid">
-
-                <div class="empty-state">
-                    Forecast will appear here after searching a city.
-                </div>
-
-            </div>
-
-        </section>
-
-
-        <section class="panel assistant-panel" id="assistant">
-
-            <div class="assistant-heading">
-
-                <div class="assistant-avatar">
-                    ✦
-                </div>
-
-                <div>
-                    <h2>Ask WeatherGPT</h2>
-                    <p>Your personal weather assistant</p>
-                </div>
-
-                <span class="online-indicator">
-                    <i></i> Ready
-                </span>
-
-            </div>
-
-
-            <div class="chat-content">
-
-                <div class="chat-messages" id="chatMessages">
-
-                    <div class="message assistant-message">
-
-                        <span class="message-avatar">✦</span>
-
-                        <div class="message-body">
-
-                            <p>
-                                Hello! I'm WeatherGPT.
-                                Ask me about today's weather,
-                                rain chances or your upcoming trip.
-                            </p>
-
-                            <time>Just now</time>
-
+                        <div class="suggestion-row">
+                            <button class="chip-btn suggestion" type="button">Will it rain today?</button>
+                            <button class="chip-btn suggestion" type="button">What should I wear?</button>
+                            <button class="chip-btn suggestion" type="button">Show the 7-day forecast</button>
+                            <button class="chip-btn suggestion" type="button">Are there any weather alerts?</button>
                         </div>
 
+                        <form class="chat-form" id="chatForm">
+                            <input type="text" id="chatInput" placeholder="Ask about weather, rain chances, or alerts..." autocomplete="off">
+                            <button type="submit" class="btn btn-primary" id="chatSendBtn">Send Message</button>
+                        </form>
+                    </article>
+                </section>
+
+                <!-- ================= 5. SAVED LOCATIONS ================= -->
+                <section class="view" id="view-locations">
+                    <div class="section-header">
+                        <div>
+                            <h2>Saved Locations</h2>
+                            <p>Manage favorite cities stored via <code>/locations</code></p>
+                        </div>
+                        <button class="btn btn-secondary btn-sm" id="refreshLocationsBtn" type="button">Sync Locations</button>
                     </div>
 
-                </div>
+                    <article class="card">
+                        <div class="locations-toolbar">
+                            <form class="add-location-form" id="addLocationForm">
+                                <input type="text" id="newLocationInput" placeholder="Add city name (e.g. Mumbai, Delhi)..." required>
+                                <button type="submit" class="btn btn-amber">Add City</button>
+                            </form>
+                            <input type="text" id="filterLocationInput" class="filter-input" placeholder="Filter saved cities...">
+                        </div>
+                        <p class="helper-text" id="locationsStatusMessage">Synced with backend <code>/locations</code> endpoint.</p>
+                        <div class="locations-grid" id="locationsGrid">
+                            <div class="empty-state">No saved locations loaded yet.</div>
+                        </div>
+                    </article>
+                </section>
 
+                <!-- ================= 6. SETTINGS ================= -->
+                <section class="view" id="view-settings">
+                    <div class="section-header">
+                        <div>
+                            <h2>Settings &amp; API Diagnostics</h2>
+                            <p>Configure connection preferences and monitor backend health</p>
+                        </div>
+                    </div>
 
-                <div class="suggestion-list">
+                    <div class="settings-layout">
+                        <article class="card">
+                            <div class="card-header">
+                                <h3>Application Preferences</h3>
+                            </div>
+                            <form class="settings-form" id="settingsForm">
+                                <div class="form-field">
+                                    <label for="apiBaseUrlInput">Backend API Base URL</label>
+                                    <input type="url" id="apiBaseUrlInput" value="http://127.0.0.1:8000" required>
+                                </div>
 
-                    <button class="suggestion" type="button">
-                        Will it rain today?
-                    </button>
+                                <div class="form-row-2">
+                                    <div class="form-field">
+                                        <label for="defaultCityInput">Default City</label>
+                                        <input type="text" id="defaultCityInput" value="Nagpur" required>
+                                    </div>
+                                    <div class="form-field">
+                                        <label for="unitSelect">Temperature Unit</label>
+                                        <select id="unitSelect">
+                                            <option value="C">Celsius (°C)</option>
+                                            <option value="F">Fahrenheit (°F)</option>
+                                        </select>
+                                    </div>
+                                </div>
 
-                    <button class="suggestion" type="button">
-                        What should I wear?
-                    </button>
+                                <div class="toggle-row">
+                                    <div>
+                                        <div class="toggle-title">Dark Mode</div>
+                                        <div class="toggle-desc">Toggle between dark navy and light dashboard theme</div>
+                                    </div>
+                                    <div class="toggle-right">
+                                        <span class="toggle-state" id="darkModeLabel">ON</span>
+                                        <label class="switch" for="darkModeToggle" aria-label="Toggle dark mode">
+                                            <input type="checkbox" id="darkModeToggle" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
 
-                    <button class="suggestion" type="button">
-                        Show the 5-day forecast
-                    </button>
+                                <div class="form-actions">
+                                    <button type="submit" class="btn btn-primary">Save Configuration</button>
+                                    <button type="button" class="btn btn-secondary" id="testHealthBtn">Test Connection</button>
+                                </div>
+                            </form>
+                        </article>
 
-                </div>
+                        <article class="card">
+                            <div class="card-header">
+                                <h3>System Information</h3>
+                            </div>
+                            <div class="sys-info-list">
+                                <div class="sys-row"><span>Application</span><strong>WeatherGPT</strong></div>
+                                <div class="sys-row"><span>Version</span><strong>v2.0.0</strong></div>
+                                <div class="sys-row"><span>Frontend</span><strong>HTML5 / CSS3 / Vanilla JS</strong></div>
+                                <div class="sys-row"><span>Active API</span><strong id="sysApiBase">http://127.0.0.1:8000</strong></div>
+                                <div class="sys-row"><span>Theme</span><strong id="sysTheme">Dark Navy</strong></div>
+                                <div class="sys-row"><span>Unit</span><strong id="sysUnit">Celsius (°C)</strong></div>
+                            </div>
+                        </article>
+                    </div>
 
-                <form class="chat-form" id="chatForm">
-
-                    <input
-                        type="text"
-                        id="chatInput"
-                        placeholder="Ask anything about the weather..."
-                        autocomplete="off"
-                    >
-
-                    <button type="submit" class="send-button">
-                        ➤
-                    </button>
-
-                </form>
-
-                <p class="chat-footnote">
-                    WeatherGPT can make mistakes.
-                    Check official alerts for severe weather.
-                </p>
-
-            </div>
-
-        </section>
-
-    </main>
-
-
-    <footer class="footer">
-
-        <span>WeatherGPT</span>
-
-        <span class="footer-divider">|</span>
-
-        <span>Your AI Weather Assistant</span>
-
-    </footer>
-
+                    <article class="card section-block">
+                        <div class="card-header">
+                            <div>
+                                <h3>API Health Monitor</h3>
+                                <p>Live status across FastAPI backend routes</p>
+                            </div>
+                        </div>
+                        <div class="api-grid">
+                            <div class="api-card">
+                                <div class="api-card-top"><span class="method-badge get">GET</span><span class="ep-status" id="ep-health">Pending</span></div>
+                                <div class="api-path">/health</div>
+                                <div class="api-desc">Backend service health</div>
+                            </div>
+                            <div class="api-card">
+                                <div class="api-card-top"><span class="method-badge get">GET</span><span class="ep-status" id="ep-weather">Pending</span></div>
+                                <div class="api-path">/weather</div>
+                                <div class="api-desc">Current city weather</div>
+                            </div>
+                            <div class="api-card">
+                                <div class="api-card-top"><span class="method-badge get">GET</span><span class="ep-status" id="ep-forecast">Pending</span></div>
+                                <div class="api-path">/forecast</div>
+                                <div class="api-desc">1–7 day weather forecast</div>
+                            </div>
+                            <div class="api-card">
+                                <div class="api-card-top"><span class="method-badge get">GET</span><span class="ep-status" id="ep-alerts">Pending</span></div>
+                                <div class="api-path">/alerts</div>
+                                <div class="api-desc">Active weather alerts</div>
+                            </div>
+                            <div class="api-card">
+                                <div class="api-card-top"><span class="method-badge post">POST</span><span class="ep-status" id="ep-chat">Pending</span></div>
+                                <div class="api-path">/chat</div>
+                                <div class="api-desc">Rule-based weather assistant</div>
+                            </div>
+                            <div class="api-card">
+                                <div class="api-card-top"><span class="method-badge crud">CRUD</span><span class="ep-status" id="ep-locations">Pending</span></div>
+                                <div class="api-path">/locations</div>
+                                <div class="api-desc">Saved favorite cities</div>
+                            </div>
+                        </div>
+                    </article>
+                </section>
+            </main>
+        </div>
+    </div>
 
     <script src="script.js"></script>
-
 </body>
 </html>

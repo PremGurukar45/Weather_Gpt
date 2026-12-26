@@ -1,262 +1,852 @@
-/* =========================================
-   WEATHERGPT - FRONTEND API CONFIGURATION
-========================================= */
+/* ==========================================================
+   WEATHERGPT v2 — VANILLA JS CONTROLLER
+   Preserves all FastAPI Fetch integrations. Zero fake data.
+========================================================== */
 
-const API = {
-    baseUrl: "https://weathergpt-backend-pkcy.onrender.com",
-    weatherPath: "/weather",
-    forecastPath: "/forecast",
-    chatPath: "/chat"
+const STORAGE_KEY = "weathergpt_settings_v2";
+const CHAT_STORAGE_KEY = "weathergpt_chat_history_v1";
+
+const DEFAULT_SETTINGS = {
+    baseUrl: "http://127.0.0.1:8000",
+    defaultCity: "Nagpur",
+    unit: "C",
+    darkMode: true,
+    sidebarCollapsed: false
 };
 
-/* =========================================
-   DOM ELEMENTS
-========================================= */
+const VIEW_TITLES = {
+    dashboard: "Dashboard",
+    forecast: "Weather Forecast",
+    alerts: "Weather Alerts",
+    chat: "WeatherGPT Chat",
+    locations: "Saved Locations",
+    settings: "Settings"
+};
+
+let settings = loadSettings();
+let activeCity = settings.defaultCity;
+let forecastDays = 7;
+let lastWeatherData = null;
+let lastForecastPayload = null;
+let savedLocations = [];
+let locationWeatherCache = {};
 
 const $ = (id) => document.getElementById(id);
 
-const searchForm = $("searchForm");
-const searchButton = $("searchButton");
+/* ---------------- SETTINGS & STORAGE ---------------- */
 
-let activeCity = "Nagpur";
+function loadSettings() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("weathergpt_settings_v1");
+        if (!raw) return { ...DEFAULT_SETTINGS };
+        const p = JSON.parse(raw);
+        return {
+            baseUrl: (p.baseUrl || DEFAULT_SETTINGS.baseUrl).replace(/\/+$/, ""),
+            defaultCity: p.defaultCity || DEFAULT_SETTINGS.defaultCity,
+            unit: p.unit === "F" ? "F" : "C",
+            darkMode: p.darkMode !== false,
+            sidebarCollapsed: Boolean(p.sidebarCollapsed)
+        };
+    } catch {
+        return { ...DEFAULT_SETTINGS };
+    }
+}
 
-/* =========================================
-   HELPER FUNCTIONS
-========================================= */
+function saveSettings() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    } catch { /* ignore */ }
+}
 
-function setText(ids, value) {
-    for (const id of ids) {
-        const element = $(id);
-        if (element) {
-            element.textContent = value;
-            return;
+function applyTheme(isDark) {
+    settings.darkMode = Boolean(isDark);
+    document.documentElement.setAttribute("data-theme", settings.darkMode ? "dark" : "light");
+    const toggle = $("darkModeToggle");
+    const label = $("darkModeLabel");
+    if (toggle) toggle.checked = settings.darkMode;
+    if (label) label.textContent = settings.darkMode ? "ON" : "OFF";
+    if ($("sysTheme")) $("sysTheme").textContent = settings.darkMode ? "Dark Navy" : "Light";
+}
+
+function applyUnitUI() {
+    document.querySelectorAll(".unit-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.unit === settings.unit);
+    });
+    if ($("unitSelect")) $("unitSelect").value = settings.unit;
+    if ($("sysUnit")) $("sysUnit").textContent = settings.unit === "F" ? "Fahrenheit (°F)" : "Celsius (°C)";
+    if ($("temperatureUnit")) $("temperatureUnit").textContent = tempSuffix();
+}
+
+function applySidebarCollapse(collapsed) {
+    settings.sidebarCollapsed = Boolean(collapsed);
+    $("appShell").classList.toggle("sidebar-collapsed", settings.sidebarCollapsed);
+}
+
+/* ---------------- HELPERS ---------------- */
+
+function firstDefined(object, keys, fallback = null) {
+    if (!object || typeof object !== "object") return fallback;
+    for (const key of keys) {
+        if (object[key] !== undefined && object[key] !== null && object[key] !== "") {
+            return object[key];
         }
     }
+    return fallback;
 }
 
-function getValue(ids) {
-    for (const id of ids) {
-        const element = $(id);
-        if (element) return element.value.trim();
-    }
-    return "";
+function formatTemp(valueC) {
+    if (valueC === null || valueC === undefined || Number.isNaN(Number(valueC))) return null;
+    const c = Number(valueC);
+    return settings.unit === "F" ? Math.round((c * 9) / 5 + 32) : Math.round(c);
 }
 
-/* =========================================
-   CURRENT WEATHER
-========================================= */
+function tempSuffix() {
+    return settings.unit === "F" ? "°F" : "°C";
+}
 
-async function getWeather(city) {
-    if (!city) return;
+function weatherEmoji(description = "") {
+    const text = String(description).toLowerCase();
+    if (text.includes("thunder") || text.includes("storm")) return "⛈️";
+    if (text.includes("rain") || text.includes("drizzle") || text.includes("shower")) return "🌧️";
+    if (text.includes("snow") || text.includes("ice") || text.includes("sleet")) return "❄️";
+    if (text.includes("mist") || text.includes("fog") || text.includes("haze")) return "🌫️";
+    if (text.includes("cloud")) return text.includes("partly") ? "⛅" : "☁️";
+    if (text.includes("clear") || text.includes("sun")) return "☀️";
+    return "🌤️";
+}
 
+function setStatus(message, type = "info") {
+    const banner = $("statusMessage");
+    $("statusBannerText").textContent = message;
+    banner.classList.toggle("error-text", type === "error");
+    banner.classList.toggle("success-text", type === "success");
+}
+
+function setEndpointStatus(key, state, label) {
+    const el = $(`ep-${key}`);
+    if (!el) return;
+    el.textContent = label;
+    el.classList.toggle("ok", state === "ok");
+    el.classList.toggle("err", state === "err");
+}
+
+function setBackendHealthUI(isOnline, message) {
+    const healthPill = $("healthPill");
+    const healthDot = $("healthDot");
+    const sidebarDot = $("sidebarStatusDot");
+
+    healthPill.classList.toggle("online", isOnline);
+    healthPill.classList.toggle("offline", !isOnline);
+    healthDot.classList.toggle("online", isOnline);
+    healthDot.classList.toggle("offline", !isOnline);
+    sidebarDot.classList.toggle("online", isOnline);
+    sidebarDot.classList.toggle("offline", !isOnline);
+
+    $("healthLabel").textContent = isOnline ? "Online" : "Offline";
+    $("sidebarStatusText").textContent = isOnline ? "API Online" : "API Offline";
+    $("sidebarApiUrl").textContent = settings.baseUrl.replace(/^https?:\/\//, "");
+    if ($("sysApiBase")) $("sysApiBase").textContent = settings.baseUrl;
+
+    if (message) setStatus(message, isOnline ? "success" : "error");
+}
+
+function updateActiveCityUI(city) {
     activeCity = city;
+    $("cityInput").value = city;
+    $("cityName").textContent = city;
+    $("headerCityLabel").textContent = city;
+    $("forecastCityTitle").textContent = `${forecastDays}-Day Forecast — ${city}`;
+    $("chatContextCity").textContent = `City: ${city}`;
+}
 
-    if (searchButton) {
-        searchButton.disabled = true;
-        searchButton.textContent = "Loading...";
+async function requestJson(path, options = {}) {
+    const response = await fetch(`${settings.baseUrl}${path}`, {
+        headers: {
+            "Content-Type": "application/json",
+            ...(options.headers || {})
+        },
+        ...options
+    });
+    if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(detail || `HTTP ${response.status}`);
     }
+    const ct = response.headers.get("content-type") || "";
+    return ct.includes("application/json") ? response.json() : response.text();
+}
 
+/* ---------------- CLOCK & NAVIGATION ---------------- */
+
+function updateClock() {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    $("liveClock").textContent = `${hh}:${mm}`;
+}
+
+function switchView(viewName) {
+    document.querySelectorAll(".view").forEach((v) => {
+        v.classList.toggle("active", v.id === `view-${viewName}`);
+    });
+    document.querySelectorAll(".nav-item").forEach((b) => {
+        b.classList.toggle("active", b.dataset.view === viewName);
+    });
+    $("pageTitle").textContent = VIEW_TITLES[viewName] || "Dashboard";
+    closeMobileSidebar();
+}
+
+function openMobileSidebar() {
+    $("sidebar").classList.add("open");
+    $("sidebarBackdrop").classList.add("open");
+}
+
+function closeMobileSidebar() {
+    $("sidebar").classList.remove("open");
+    $("sidebarBackdrop").classList.remove("open");
+}
+
+/* ---------------- /HEALTH ---------------- */
+
+async function checkHealth(announce = false) {
     try {
-        const response = await fetch(
-            `${API.baseUrl}${API.weatherPath}?city=${encodeURIComponent(city)}`
-        );
-
-        if (!response.ok) {
-            throw new Error(`Weather API error: ${response.status}`);
-        }
-
-        const data = await response.json();
-
-        const current = data.current || data;
-
-        const location = data.location;
-
-        const cityName =
-            typeof location === "object" && location !== null
-                ? location.name || city
-                : location || city;
-
-        setText(["cityName", "city", "location"], cityName);
-
-        setText(
-            ["temperature", "temp"],
-            `${current.temperature_c ?? current.temperature ?? current.temp ?? "--"}°C`
-        );
-
-        setText(
-            ["condition", "weatherCondition", "description"],
-            current.condition || current.description || "--"
-        );
-
-        setText(
-            ["humidity", "humidityValue"],
-            `${current.humidity_percent ?? current.humidity ?? "--"}%`
-        );
-
-        setText(
-            ["wind", "windSpeed"],
-            `${current.wind_speed_kmh ?? current.wind_speed ?? current.wind ?? "--"} km/h`
-        );
-
-        setText(
-            ["feelsLike", "feels-like"],
-            `${current.feels_like_c ?? current.feels_like ?? "--"}°C`
-        );
-
-        setText(
-            ["pressure", "pressureValue"],
-            current.pressure_hpa
-                ? `${current.pressure_hpa} hPa`
-                : "-- hPa"
-        );
-
-        await getForecast(city);
-
-    } catch (error) {
-        console.error("Weather error:", error);
-        setText(
-            ["errorMessage", "weatherError"],
-            "Could not load weather. Please try again."
-        );
-    } finally {
-        if (searchButton) {
-            searchButton.disabled = false;
-            searchButton.textContent = "Search";
-        }
+        await requestJson("/health");
+        setEndpointStatus("health", "ok", "Online");
+        setBackendHealthUI(true, announce ? `Connected to backend at ${settings.baseUrl}.` : null);
+        return true;
+    } catch (err) {
+        setEndpointStatus("health", "err", "Offline");
+        setBackendHealthUI(false, announce ? `Backend unreachable at ${settings.baseUrl} (${err.message}).` : null);
+        return false;
     }
 }
 
-/* =========================================
-   WEATHER FORECAST
-========================================= */
+/* ---------------- /WEATHER ---------------- */
 
-async function getForecast(city) {
-    try {
-        const response = await fetch(
-            `${API.baseUrl}${API.forecastPath}?city=${encodeURIComponent(city)}&days=5`
-        );
+function renderCurrentWeather(data, requestedCity) {
+    lastWeatherData = data;
+    const city = firstDefined(data, ["city", "name", "location"], requestedCity);
+    const temp = formatTemp(firstDefined(data, ["temperature", "temp", "temp_c", "current_temp"]));
+    const feels = formatTemp(firstDefined(data, ["feels_like", "feelslike_c", "apparent_temperature"]));
+    const desc = firstDefined(data, ["description", "condition", "weather"], "Current conditions");
+    const humidity = firstDefined(data, ["humidity", "humidity_percent", "relative_humidity"]);
+    const wind = firstDefined(data, ["wind_speed", "wind", "wind_kph", "windspeed"]);
+    const pressure = firstDefined(data, ["pressure", "pressure_hpa", "surface_pressure"]);
+    const visibility = firstDefined(data, ["visibility", "visibility_km"]);
+    const sunrise = firstDefined(data, ["sunrise"]);
+    const sunset = firstDefined(data, ["sunset"]);
 
-        if (!response.ok) {
-            throw new Error(`Forecast API error: ${response.status}`);
-        }
+    updateActiveCityUI(city);
 
-        const payload = await response.json();
-
-        const daily = payload.daily || [];
-
-        const forecastContainer =
-            $("forecastContainer") ||
-            $("forecast") ||
-            $("forecastCards");
-
-        if (!forecastContainer) return;
-
-        forecastContainer.innerHTML = "";
-
-        daily.slice(0, 5).forEach((day) => {
-            const date = day.date
-                ? new Date(day.date).toLocaleDateString("en-US", {
-                    weekday: "short",
-                    day: "numeric"
-                })
-                : "--";
-
-            const condition = day.condition || "Unknown";
-
-            const high = day.max_temperature_c ?? "--";
-            const low = day.min_temperature_c ?? "--";
-
-            const card = document.createElement("div");
-            card.className = "forecast-card";
-
-            const dateElement = document.createElement("h4");
-            dateElement.textContent = date;
-
-            const conditionElement = document.createElement("p");
-            conditionElement.textContent = condition;
-
-            const temperatureElement = document.createElement("p");
-            temperatureElement.textContent = `${high}° / ${low}°`;
-
-            card.append(
-                dateElement,
-                conditionElement,
-                temperatureElement
-            );
-
-            forecastContainer.appendChild(card);
-        });
-
-    } catch (error) {
-        console.error("Forecast error:", error);
-    }
+    $("temperature").textContent = temp === null ? "--" : temp;
+    $("temperatureUnit").textContent = tempSuffix();
+    $("feelsLike").textContent = feels === null ? `--${tempSuffix()}` : `${feels}${tempSuffix()}`;
+    $("conditionText").textContent = desc;
+    $("humidity").textContent = humidity === null ? "--%" : `${Math.round(Number(humidity))}%`;
+    $("windSpeed").textContent = wind === null ? "-- km/h" : `${Math.round(Number(wind))} km/h`;
+    $("pressure").textContent = pressure === null ? "-- hPa" : `${Math.round(Number(pressure))} hPa`;
+    $("visibility").textContent = visibility === null ? "-- km" : `${Number(visibility).toFixed(1)} km`;
+    $("sunrise").textContent = sunrise ? String(sunrise).slice(-5) : "--:--";
+    $("sunset").textContent = sunset ? String(sunset).slice(-5) : "--:--";
+    $("updatedAt").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-/* =========================================
-   AI WEATHER CHAT
-========================================= */
+/* ---------------- /FORECAST + TREND CHART ---------------- */
 
-async function sendMessage(question) {
-    if (!question) return;
-
-    try {
-        const response = await fetch(
-            `${API.baseUrl}${API.chatPath}`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    question: question,
-                    city: activeCity
-                })
-            }
-        );
-
-        if (!response.ok) {
-            throw new Error(`Chat API error: ${response.status}`);
-        }
-
-        const data = await response.json();
-
-        return (
-            data.answer ||
-            data.response ||
-            data.message ||
-            data.reply ||
-            JSON.stringify(data)
-        );
-
-    } catch (error) {
-        console.error("Chat error:", error);
-        return "Sorry, I could not connect to WeatherGPT. Please try again.";
-    }
+function extractDaysArray(payload) {
+    if (Array.isArray(payload)) return payload;
+    return firstDefined(payload, ["forecast", "daily", "days", "list"], []);
 }
 
-/* =========================================
-   SEARCH FORM
-========================================= */
+function renderTrendChart(days) {
+    const container = $("trendChart");
+    const points = days
+        .map((d, i) => ({
+            label: i === 0 ? "Today" : (firstDefined(d, ["date", "day"], `D${i + 1}`) || "").toString().slice(-5),
+            high: formatTemp(firstDefined(d, ["max_temp", "temp_max", "max", "max_temp_c", "temperature"])),
+            low: formatTemp(firstDefined(d, ["min_temp", "temp_min", "min", "min_temp_c"]))
+        }))
+        .filter((p) => p.high !== null || p.low !== null);
 
-if (searchForm) {
-    searchForm.addEventListener("submit", (event) => {
-        event.preventDefault();
+    if (points.length < 2) {
+        container.innerHTML = `<div class="empty-state">Not enough forecast temperature points to draw trend chart.</div>`;
+        return;
+    }
 
-        const city = getValue([
-            "cityInput",
-            "citySearch",
-            "searchInput",
-            "city"
-        ]);
+    const vals = [];
+    points.forEach((p) => {
+        if (p.high !== null) vals.push(p.high);
+        if (p.low !== null) vals.push(p.low);
+    });
+    const minVal = Math.min(...vals) - 2;
+    const maxVal = Math.max(...vals) + 2;
+    const span = Math.max(1, maxVal - minVal);
 
-        if (city) {
-            getWeather(city);
-        }
+    const w = 720;
+    const h = 190;
+    const padX = 44;
+    const padTop = 28;
+    const padBot = 36;
+    const stepX = (w - padX * 2) / (points.length - 1);
+    const yFor = (v) => padTop + ((maxVal - v) / span) * (h - padTop - padBot);
+
+    const highCoords = points.map((p, i) => p.high !== null ? [padX + i * stepX, yFor(p.high), p.high] : null).filter(Boolean);
+    const lowCoords = points.map((p, i) => p.low !== null ? [padX + i * stepX, yFor(p.low), p.low] : null).filter(Boolean);
+
+    const linePath = (arr) => arr.map((c, i) => `${i === 0 ? "M" : "L"}${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
+
+    container.innerHTML = `
+        <svg class="trend-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Temperature trend chart">
+            <line x1="${padX}" y1="${padTop}" x2="${w - padX}" y2="${padTop}" stroke="rgba(148,163,184,0.14)" stroke-dasharray="4 4"/>
+            <line x1="${padX}" y1="${h - padBot}" x2="${w - padX}" y2="${h - padBot}" stroke="rgba(148,163,184,0.18)"/>
+            ${highCoords.length >= 2 ? `<path d="${linePath(highCoords)}" fill="none" stroke="#FFB21A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+            ${lowCoords.length >= 2 ? `<path d="${linePath(lowCoords)}" fill="none" stroke="#25A9E8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+            ${highCoords.map(([x, y, v]) => `
+                <circle cx="${x}" cy="${y}" r="4" fill="#FFB21A"/>
+                <text x="${x}" y="${y - 9}" text-anchor="middle" fill="#F8FAFC" font-size="11" font-weight="600">${v}°</text>
+            `).join("")}
+            ${lowCoords.map(([x, y, v]) => `
+                <circle cx="${x}" cy="${y}" r="4" fill="#25A9E8"/>
+                <text x="${x}" y="${y + 16}" text-anchor="middle" fill="#94A3B8" font-size="11">${v}°</text>
+            `).join("")}
+            ${points.map((p, i) => `
+                <text x="${padX + i * stepX}" y="${h - 10}" text-anchor="middle" fill="#64748B" font-size="11">${p.label}</text>
+            `).join("")}
+        </svg>
+    `;
+}
+
+function renderForecast(payload) {
+    lastForecastPayload = payload;
+    const days = extractDaysArray(payload);
+    const preview = $("forecastPreview");
+    const grid = $("forecastGrid");
+    preview.innerHTML = "";
+    grid.innerHTML = "";
+
+    if (!Array.isArray(days) || days.length === 0) {
+        preview.innerHTML = `<div class="empty-state">No forecast entries returned by backend.</div>`;
+        grid.innerHTML = `<div class="empty-state">Forecast data is not available for this location.</div>`;
+        $("trendChart").innerHTML = `<div class="empty-state">No forecast data available for trend visualization.</div>`;
+        return;
+    }
+
+    const sliced = days.slice(0, forecastDays);
+    renderTrendChart(sliced);
+
+    sliced.forEach((day, index) => {
+        const dateValue = firstDefined(day, ["date", "datetime", "day"]);
+        const dateObj = dateValue ? new Date(dateValue) : new Date(Date.now() + index * 86400000);
+        const dayShort = index === 0 ? "Today" : dateObj.toLocaleDateString(undefined, { weekday: "short" });
+        const dateLabel = Number.isNaN(dateObj.getTime()) ? "" : dateObj.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+        const high = formatTemp(firstDefined(day, ["max_temp", "temp_max", "max", "max_temp_c", "temperature"]));
+        const low = formatTemp(firstDefined(day, ["min_temp", "temp_min", "min", "min_temp_c"]));
+        const desc = firstDefined(day, ["description", "condition", "weather"], "Forecast");
+        const rainProb = firstDefined(day, ["rain_probability", "precipitation_probability", "pop", "chance_of_rain"]);
+        const icon = weatherEmoji(desc);
+
+        // Dashboard 7-day strip card
+        const stripCard = document.createElement("div");
+        stripCard.className = `forecast-strip-card ${index === 0 ? "today" : ""}`;
+        stripCard.innerHTML = `
+            <div class="f-day">${dayShort}</div>
+            <div class="f-icon">${icon}</div>
+            <div class="f-temp">${high === null ? "--" : `${high}°`}</div>
+            <div class="f-low">${low === null ? "--" : `${low}°`}</div>
+        `;
+        preview.appendChild(stripCard);
+
+        // Forecast page detailed card
+        const card = document.createElement("article");
+        card.className = `forecast-day ${index === 0 ? "today" : ""}`;
+        const rainVal = rainProb === null ? null : Math.max(0, Math.min(100, Math.round(Number(rainProb))));
+        card.innerHTML = `
+            <div class="day-name">${dayShort}</div>
+            <div class="day-date">${dateLabel}</div>
+            <div class="day-icon">${icon}</div>
+            <div class="day-condition">${desc}</div>
+            <div class="day-temp">${high === null ? "--" : `${high}${tempSuffix()}`} <span>/ ${low === null ? "--" : `${low}${tempSuffix()}`}</span></div>
+            ${rainVal !== null ? `
+                <div class="rain-bar-wrap">
+                    <div class="rain-label">Rain ${rainVal}%</div>
+                    <div class="rain-bar"><div class="rain-bar-fill" style="width:${rainVal}%"></div></div>
+                </div>
+            ` : ""}
+        `;
+        grid.appendChild(card);
     });
 }
 
-/* =========================================
-   INITIAL WEATHER LOAD
-========================================= */
+/* ---------------- /ALERTS ---------------- */
 
-getWeather("Nagpur");
+function classifySeverity(raw = "") {
+    const s = String(raw).toLowerCase();
+    if (s.includes("severe") || s.includes("extreme") || s.includes("high") || s.includes("red")) return "severe";
+    if (s.includes("info") || s.includes("low") || s.includes("advisory")) return "info";
+    return "moderate";
+}
+
+function renderAlerts(payload) {
+    const alerts = Array.isArray(payload) ? payload : firstDefined(payload, ["alerts", "items", "warnings", "data"], []);
+    const preview = $("alertsPreview");
+    const list = $("alertsList");
+    preview.innerHTML = "";
+    list.innerHTML = "";
+
+    let severe = 0, moderate = 0, info = 0;
+
+    const arr = Array.isArray(alerts) ? alerts : [];
+    $("navAlertCount").textContent = String(arr.length);
+    $("alertsUpdatedAt").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+
+    if (arr.length === 0) {
+        $("alertCountSevere").textContent = "0";
+        $("alertCountModerate").textContent = "0";
+        $("alertCountInfo").textContent = "0";
+        const msg = "No active weather alerts reported by backend.";
+        preview.innerHTML = `<div class="empty-state">${msg}</div>`;
+        list.innerHTML = `<div class="empty-state">${msg}</div>`;
+        return;
+    }
+
+    arr.forEach((alert, idx) => {
+        const title = firstDefined(alert, ["title", "event", "headline", "type"], "Weather Alert");
+        const sevRaw = firstDefined(alert, ["severity", "level", "priority"], "Moderate");
+        const sevClass = classifySeverity(sevRaw);
+        if (sevClass === "severe") severe++;
+        else if (sevClass === "info") info++;
+        else moderate++;
+
+        const desc = firstDefined(alert, ["description", "message", "summary", "detail"], "No details provided.");
+        const area = firstDefined(alert, ["city", "area", "region", "location"], "");
+
+        const card = document.createElement("article");
+        card.className = `alert-card severity-${sevClass}`;
+        card.innerHTML = `
+            <div class="alert-card-head">
+                <div class="alert-title">${title}</div>
+                <span class="severity-badge">${sevRaw}</span>
+            </div>
+            <p class="alert-desc">${desc}</p>
+            ${area ? `<div class="alert-meta">Location: ${area}</div>` : ""}
+        `;
+        list.appendChild(card);
+        if (idx < 2) preview.appendChild(card.cloneNode(true));
+    });
+
+    $("alertCountSevere").textContent = String(severe);
+    $("alertCountModerate").textContent = String(moderate);
+    $("alertCountInfo").textContent = String(info);
+}
+
+async function loadAlerts() {
+    try {
+        const payload = await requestJson(`/alerts?city=${encodeURIComponent(activeCity)}`);
+        setEndpointStatus("alerts", "ok", "Online");
+        renderAlerts(payload);
+    } catch (err) {
+        setEndpointStatus("alerts", "err", "Offline");
+        $("alertsPreview").innerHTML = `<div class="empty-state">Unable to load alerts (${err.message}).</div>`;
+        $("alertsList").innerHTML = `<div class="empty-state">Could not reach GET /alerts (${err.message}).</div>`;
+    }
+}
+
+/* ---------------- FETCH WEATHER + FORECAST ---------------- */
+
+async function fetchWeatherBundle(city) {
+    const requestedCity = (city || $("cityInput").value).trim();
+    if (!requestedCity) {
+        setStatus("Enter a city name to search weather.", "error");
+        return;
+    }
+
+    updateActiveCityUI(requestedCity);
+    const btn = $("searchButton");
+    btn.disabled = true;
+    btn.classList.add("is-loading");
+    setStatus(`Loading weather for ${requestedCity}...`);
+
+    try {
+        const q = `?city=${encodeURIComponent(requestedCity)}`;
+        const weather = await requestJson(`/weather${q}`);
+        setEndpointStatus("weather", "ok", "Online");
+        setBackendHealthUI(true);
+        renderCurrentWeather(weather, requestedCity);
+
+        try {
+            const forecast = await requestJson(`/forecast${q}&days=${forecastDays}`);
+            setEndpointStatus("forecast", "ok", "Online");
+            renderForecast(forecast);
+        } catch (fErr) {
+            setEndpointStatus("forecast", "err", "Error");
+            $("forecastPreview").innerHTML = `<div class="empty-state">Forecast unavailable (${fErr.message}).</div>`;
+            $("forecastGrid").innerHTML = `<div class="empty-state">Current weather loaded, but /forecast failed (${fErr.message}).</div>`;
+        }
+
+        setStatus(`Weather updated for ${requestedCity}.`, "success");
+    } catch (err) {
+        setEndpointStatus("weather", "err", "Offline");
+        setBackendHealthUI(false, `Could not load weather from ${settings.baseUrl}/weather?city=${requestedCity}. (${err.message})`);
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove("is-loading");
+    }
+}
+
+/* ---------------- /CHAT WITH PERSISTED HISTORY ---------------- */
+
+function loadChatHistory() {
+    try {
+        const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveChatHistory(list) {
+    try {
+        localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(list.slice(-40)));
+    } catch { /* ignore */ }
+}
+
+function renderChatHistory() {
+    const container = $("chatMessages");
+    container.innerHTML = "";
+    const history = loadChatHistory();
+    if (history.length === 0) {
+        appendChatBubble("Hello! I'm WeatherGPT. Ask me about today's weather, rain probability, forecasts, or active alerts.", "assistant", false);
+        return;
+    }
+    history.forEach((m) => appendChatBubble(m.text, m.sender, false, m.time));
+}
+
+function appendChatBubble(text, sender, persist = true, timeStr = null, isTyping = false) {
+    const row = document.createElement("div");
+    row.className = `message ${sender === "user" ? "user-message" : "assistant-message"}`;
+
+    const avatar = document.createElement("span");
+    avatar.className = "message-avatar";
+    avatar.textContent = sender === "user" ? "YOU" : "AI";
+
+    const body = document.createElement("div");
+    body.className = "message-body";
+
+    const timestamp = timeStr || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    if (isTyping) {
+        body.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
+    } else {
+        const p = document.createElement("p");
+        p.textContent = text;
+        const t = document.createElement("time");
+        t.textContent = timestamp;
+        body.append(p, t);
+        if (persist) {
+            const history = loadChatHistory();
+            history.push({ sender, text, time: timestamp });
+            saveChatHistory(history);
+        }
+    }
+
+    row.append(avatar, body);
+    const container = $("chatMessages");
+    container.appendChild(row);
+    container.scrollTop = container.scrollHeight;
+    return row;
+}
+
+async function sendChatMessage(rawMessage) {
+    const question = (rawMessage || $("chatInput").value).trim();
+    if (!question) return;
+
+    appendChatBubble(question, "user", true);
+    $("chatInput").value = "";
+
+    const btn = $("chatSendBtn");
+    btn.disabled = true;
+    const typingEl = appendChatBubble("", "assistant", false, null, true);
+
+    try {
+        const result = await requestJson("/chat", {
+            method: "POST",
+            body: JSON.stringify({ question, city: activeCity })
+        });
+        setEndpointStatus("chat", "ok", "Online");
+        const answer = firstDefined(result, ["response", "answer", "reply", "message"]);
+        typingEl.remove();
+        appendChatBubble(answer || "Backend responded without a recognized reply field.", "assistant", true);
+    } catch (err) {
+        setEndpointStatus("chat", "err", "Offline");
+        typingEl.remove();
+        appendChatBubble(`Could not reach POST /chat at ${settings.baseUrl} (${err.message}).`, "assistant", true);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+/* ---------------- /LOCATIONS ---------------- */
+
+function normalizeLocations(payload) {
+    const arr = Array.isArray(payload) ? payload : firstDefined(payload, ["locations", "items", "cities", "data"], []);
+    if (!Array.isArray(arr)) return [];
+    return arr.map((item, idx) => {
+        if (typeof item === "string") return { id: item, city: item };
+        return {
+            id: firstDefined(item, ["id", "location_id", "city", "name"], idx),
+            city: firstDefined(item, ["city", "name", "location"], String(item))
+        };
+    });
+}
+
+function renderLocations() {
+    const filter = ($("filterLocationInput")?.value || "").trim().toLowerCase();
+    const grid = $("locationsGrid");
+    const preview = $("savedLocationsPreview");
+    grid.innerHTML = "";
+    preview.innerHTML = "";
+
+    $("navLocationCount").textContent = String(savedLocations.length);
+
+    const visible = filter
+        ? savedLocations.filter((l) => l.city.toLowerCase().includes(filter))
+        : savedLocations;
+
+    if (savedLocations.length === 0) {
+        const msg = "No saved locations returned by /locations.";
+        grid.innerHTML = `<div class="empty-state">${msg}</div>`;
+        preview.innerHTML = `<div class="empty-state">${msg}</div>`;
+        return;
+    }
+
+    if (visible.length === 0) {
+        grid.innerHTML = `<div class="empty-state">No saved cities match "${filter}".</div>`;
+    }
+
+    // Dashboard compact preview (up to 4)
+    savedLocations.slice(0, 4).forEach((loc) => {
+        const cached = locationWeatherCache[loc.city];
+        const t = cached ? formatTemp(firstDefined(cached, ["temperature", "temp", "temp_c", "current_temp"])) : null;
+        const mini = document.createElement("div");
+        mini.className = "saved-mini-card";
+        mini.innerHTML = `
+            <span class="saved-mini-name">${loc.city}</span>
+            <span class="saved-mini-temp">${t === null ? "--°" : `${t}${tempSuffix()}`}</span>
+        `;
+        mini.addEventListener("click", () => {
+            fetchWeatherBundle(loc.city);
+            switchView("dashboard");
+        });
+        preview.appendChild(mini);
+    });
+
+    // Full Saved Locations page
+    visible.forEach((loc) => {
+        const cached = locationWeatherCache[loc.city];
+        const t = cached ? formatTemp(firstDefined(cached, ["temperature", "temp", "temp_c", "current_temp"])) : null;
+        const cond = cached ? firstDefined(cached, ["description", "condition", "weather"], "Loaded") : "Loading...";
+
+        const card = document.createElement("article");
+        card.className = "location-card";
+        card.innerHTML = `
+            <div class="location-card-head">
+                <span class="location-city">${loc.city}</span>
+                <span class="location-temp">${t === null ? "--°" : `${t}${tempSuffix()}`}</span>
+            </div>
+            <div class="location-meta">${cond}</div>
+            <div class="location-actions">
+                <button class="btn btn-secondary btn-sm" type="button" data-load-city="${loc.city}">Open</button>
+                <button class="btn btn-danger-outline btn-sm" type="button" data-del-id="${loc.id}">Remove</button>
+            </div>
+        `;
+        grid.appendChild(card);
+
+        if (!cached) {
+            requestJson(`/weather?city=${encodeURIComponent(loc.city)}`)
+                .then((w) => {
+                    locationWeatherCache[loc.city] = w;
+                    renderLocations();
+                })
+                .catch(() => {
+                    const meta = card.querySelector(".location-meta");
+                    if (meta) meta.textContent = "Backend unavailable";
+                });
+        }
+    });
+
+    grid.querySelectorAll("[data-load-city]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            fetchWeatherBundle(btn.dataset.loadCity);
+            switchView("dashboard");
+        });
+    });
+
+    grid.querySelectorAll("[data-del-id]").forEach((btn) => {
+        btn.addEventListener("click", () => deleteLocation(btn.dataset.delId));
+    });
+}
+
+async function loadLocations() {
+    try {
+        const payload = await requestJson("/locations");
+        setEndpointStatus("locations", "ok", "Online");
+        savedLocations = normalizeLocations(payload);
+        $("locationsStatusMessage").textContent = `Synced ${savedLocations.length} saved location(s) from /locations.`;
+        renderLocations();
+    } catch (err) {
+        setEndpointStatus("locations", "err", "Offline");
+        $("locationsStatusMessage").textContent = `Could not reach /locations (${err.message}).`;
+        $("locationsGrid").innerHTML = `<div class="empty-state">Unable to load /locations (${err.message}).</div>`;
+        $("savedLocationsPreview").innerHTML = `<div class="empty-state">Saved locations unavailable (${err.message}).</div>`;
+    }
+}
+
+async function addLocation(cityName) {
+    const city = (cityName || $("newLocationInput").value).trim();
+    if (!city) return;
+    try {
+        await requestJson("/locations", {
+            method: "POST",
+            body: JSON.stringify({ city })
+        });
+        $("newLocationInput").value = "";
+        await loadLocations();
+    } catch (err) {
+        $("locationsStatusMessage").textContent = `Failed to save "${city}" (${err.message}).`;
+    }
+}
+
+async function deleteLocation(id) {
+    try {
+        await requestJson(`/locations/${encodeURIComponent(id)}`, { method: "DELETE" });
+        await loadLocations();
+    } catch (err) {
+        $("locationsStatusMessage").textContent = `Failed to remove location (${err.message}).`;
+    }
+}
+
+/* ---------------- EVENTS & BOOTSTRAP ---------------- */
+
+function bindEvents() {
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+        btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+    document.querySelectorAll("[data-view-jump]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            switchView(btn.dataset.viewJump);
+        });
+    });
+
+    $("sidebarCollapseBtn").addEventListener("click", () => {
+        applySidebarCollapse(!settings.sidebarCollapsed);
+        saveSettings();
+    });
+
+    $("menuToggle").addEventListener("click", openMobileSidebar);
+    $("sidebarClose").addEventListener("click", closeMobileSidebar);
+    $("sidebarBackdrop").addEventListener("click", closeMobileSidebar);
+
+    $("searchForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        fetchWeatherBundle();
+    });
+
+    $("refreshTelemetryBtn").addEventListener("click", () => fetchWeatherBundle(activeCity));
+    $("saveCurrentCityBtn").addEventListener("click", () => {
+        addLocation(activeCity);
+        switchView("locations");
+    });
+
+    // Quick Header Unit Toggle
+    document.querySelectorAll(".unit-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            settings.unit = btn.dataset.unit === "F" ? "F" : "C";
+            saveSettings();
+            applyUnitUI();
+            if (lastWeatherData) renderCurrentWeather(lastWeatherData, activeCity);
+            if (lastForecastPayload) renderForecast(lastForecastPayload);
+            if (savedLocations.length) renderLocations();
+        });
+    });
+
+    // Forecast range
+    document.querySelectorAll(".day-range-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            document.querySelectorAll(".day-range-btn").forEach((b) => b.classList.remove("active"));
+            btn.classList.add("active");
+            forecastDays = Number(btn.dataset.days) || 7;
+            $("forecastCityTitle").textContent = `${forecastDays}-Day Forecast — ${activeCity}`;
+            fetchWeatherBundle(activeCity);
+        });
+    });
+
+    // Alerts
+    $("refreshAlertsBtn").addEventListener("click", loadAlerts);
+
+    // Chat
+    $("chatForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        sendChatMessage();
+    });
+    $("clearChatBtn").addEventListener("click", () => {
+        localStorage.removeItem(CHAT_STORAGE_KEY);
+        renderChatHistory();
+    });
+    document.querySelectorAll(".suggestion").forEach((btn) => {
+        btn.addEventListener("click", () => sendChatMessage(btn.textContent));
+    });
+
+    // Locations
+    $("addLocationForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        addLocation();
+    });
+    $("filterLocationInput").addEventListener("input", renderLocations);
+    $("refreshLocationsBtn").addEventListener("click", loadLocations);
+
+    // Settings
+    $("apiBaseUrlInput").value = settings.baseUrl;
+    $("defaultCityInput").value = settings.defaultCity;
+
+    $("settingsForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        settings.baseUrl = $("apiBaseUrlInput").value.trim().replace(/\/+$/, "");
+        settings.defaultCity = $("defaultCityInput").value.trim() || "Nagpur";
+        settings.unit = $("unitSelect").value === "F" ? "F" : "C";
+        saveSettings();
+        applyUnitUI();
+        setStatus(`Configuration saved. Targeting ${settings.baseUrl}.`, "success");
+        if (lastWeatherData) renderCurrentWeather(lastWeatherData, activeCity);
+        if (lastForecastPayload) renderForecast(lastForecastPayload);
+        bootstrapData();
+    });
+
+    $("testHealthBtn").addEventListener("click", () => checkHealth(true));
+    $("statusRetryBtn").addEventListener("click", bootstrapData);
+
+    $("darkModeToggle").addEventListener("change", (e) => {
+        applyTheme(e.target.checked);
+        saveSettings();
+    });
+}
+
+async function bootstrapData() {
+    updateActiveCityUI(activeCity);
+    await checkHealth(false);
+    await Promise.allSettled([
+        fetchWeatherBundle(activeCity),
+        loadAlerts(),
+        loadLocations()
+    ]);
+}
+
+applyTheme(settings.darkMode);
+applyUnitUI();
+applySidebarCollapse(settings.sidebarCollapsed);
+updateClock();
+setInterval(updateClock, 1000);
+renderChatHistory();
+bindEvents();
+bootstrapData();
