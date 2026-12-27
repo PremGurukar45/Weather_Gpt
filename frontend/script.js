@@ -7,7 +7,7 @@ const STORAGE_KEY = "weathergpt_settings_v2";
 const CHAT_STORAGE_KEY = "weathergpt_chat_history_v1";
 
 const DEFAULT_SETTINGS = {
-    baseUrl: "http://127.0.0.1:8000",
+    baseUrl: "https://weathergpt-backend-pkcy.onrender.com",
     defaultCity: "Nagpur",
     unit: "C",
     darkMode: true,
@@ -40,6 +40,8 @@ function loadSettings() {
         const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("weathergpt_settings_v1");
         if (!raw) return { ...DEFAULT_SETTINGS };
         const p = JSON.parse(raw);
+        // Older builds saved a localhost default, which cannot work on the live site.
+        if (/127\.0\.0\.1|localhost/.test(p.baseUrl || "") && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) p.baseUrl = "";
         return {
             baseUrl: (p.baseUrl || DEFAULT_SETTINGS.baseUrl).replace(/\/+$/, ""),
             defaultCity: p.defaultCity || DEFAULT_SETTINGS.defaultCity,
@@ -215,12 +217,22 @@ async function checkHealth(announce = false) {
         return true;
     } catch (err) {
         setEndpointStatus("health", "err", "Offline");
-        setBackendHealthUI(false, announce ? `Backend unreachable at ${settings.baseUrl} (${err.message}).` : null);
+        setBackendHealthUI(false, announce ? `Backend unreachable at ${settings.baseUrl} (${esc(err.message)}).` : null);
         return false;
     }
 }
 
 /* ---------------- /WEATHER ---------------- */
+
+// Flattens {location:{name}, current:{temperature_c,...}} into the keys the renderers read.
+function flattenWeather(w) {
+    const c = (w && w.current) || {};
+    return { ...c, city: w?.location?.name, temperature: c.temperature_c, feels_like: c.feels_like_c,
+        wind_speed: c.wind_speed_kmh, source: w?.source };
+}
+function esc(v) {
+    return String(v ?? "").replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+}
 
 function renderCurrentWeather(data, requestedCity) {
     lastWeatherData = data;
@@ -262,8 +274,8 @@ function renderTrendChart(days) {
     const points = days
         .map((d, i) => ({
             label: i === 0 ? "Today" : (firstDefined(d, ["date", "day"], `D${i + 1}`) || "").toString().slice(-5),
-            high: formatTemp(firstDefined(d, ["max_temp", "temp_max", "max", "max_temp_c", "temperature"])),
-            low: formatTemp(firstDefined(d, ["min_temp", "temp_min", "min", "min_temp_c"]))
+            high: formatTemp(firstDefined(d, ["max_temp", "temp_max", "max", "max_temp_c", "max_temperature_c", "temperature"])),
+            low: formatTemp(firstDefined(d, ["min_temp", "temp_min", "min", "min_temp_c", "min_temperature_c"]))
         }))
         .filter((p) => p.high !== null || p.low !== null);
 
@@ -339,10 +351,10 @@ function renderForecast(payload) {
         const dayShort = index === 0 ? "Today" : dateObj.toLocaleDateString(undefined, { weekday: "short" });
         const dateLabel = Number.isNaN(dateObj.getTime()) ? "" : dateObj.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-        const high = formatTemp(firstDefined(day, ["max_temp", "temp_max", "max", "max_temp_c", "temperature"]));
-        const low = formatTemp(firstDefined(day, ["min_temp", "temp_min", "min", "min_temp_c"]));
+        const high = formatTemp(firstDefined(day, ["max_temp", "temp_max", "max", "max_temp_c", "max_temperature_c", "temperature"]));
+        const low = formatTemp(firstDefined(day, ["min_temp", "temp_min", "min", "min_temp_c", "min_temperature_c"]));
         const desc = firstDefined(day, ["description", "condition", "weather"], "Forecast");
-        const rainProb = firstDefined(day, ["rain_probability", "precipitation_probability", "pop", "chance_of_rain"]);
+        const rainProb = firstDefined(day, ["rain_probability", "precipitation_probability", "pop", "chance_of_rain", "rain_probability_percent"]);
         const icon = weatherEmoji(desc);
 
         // Dashboard 7-day strip card
@@ -364,7 +376,7 @@ function renderForecast(payload) {
             <div class="day-name">${dayShort}</div>
             <div class="day-date">${dateLabel}</div>
             <div class="day-icon">${icon}</div>
-            <div class="day-condition">${desc}</div>
+            <div class="day-condition">${esc(desc)}</div>
             <div class="day-temp">${high === null ? "--" : `${high}${tempSuffix()}`} <span>/ ${low === null ? "--" : `${low}${tempSuffix()}`}</span></div>
             ${rainVal !== null ? `
                 <div class="rain-bar-wrap">
@@ -418,17 +430,17 @@ function renderAlerts(payload) {
         else moderate++;
 
         const desc = firstDefined(alert, ["description", "message", "summary", "detail"], "No details provided.");
-        const area = firstDefined(alert, ["city", "area", "region", "location"], "");
+        const area = firstDefined(alert, ["city", "area", "region"], "");
 
         const card = document.createElement("article");
         card.className = `alert-card severity-${sevClass}`;
         card.innerHTML = `
             <div class="alert-card-head">
-                <div class="alert-title">${title}</div>
-                <span class="severity-badge">${sevRaw}</span>
+                <div class="alert-title">${esc(title)}</div>
+                <span class="severity-badge">${esc(sevRaw)}</span>
             </div>
-            <p class="alert-desc">${desc}</p>
-            ${area ? `<div class="alert-meta">Location: ${area}</div>` : ""}
+            <p class="alert-desc">${esc(desc)}</p>
+            ${area ? `<div class="alert-meta">Location: ${esc(area)}</div>` : ""}
         `;
         list.appendChild(card);
         if (idx < 2) preview.appendChild(card.cloneNode(true));
@@ -446,8 +458,8 @@ async function loadAlerts() {
         renderAlerts(payload);
     } catch (err) {
         setEndpointStatus("alerts", "err", "Offline");
-        $("alertsPreview").innerHTML = `<div class="empty-state">Unable to load alerts (${err.message}).</div>`;
-        $("alertsList").innerHTML = `<div class="empty-state">Could not reach GET /alerts (${err.message}).</div>`;
+        $("alertsPreview").innerHTML = `<div class="empty-state">Unable to load alerts (${esc(err.message)}).</div>`;
+        $("alertsList").innerHTML = `<div class="empty-state">Could not reach GET /alerts (${esc(err.message)}).</div>`;
     }
 }
 
@@ -471,7 +483,7 @@ async function fetchWeatherBundle(city) {
         const weather = await requestJson(`/weather${q}`);
         setEndpointStatus("weather", "ok", "Online");
         setBackendHealthUI(true);
-        renderCurrentWeather(weather, requestedCity);
+        renderCurrentWeather(flattenWeather(weather), requestedCity);
 
         try {
             const forecast = await requestJson(`/forecast${q}&days=${forecastDays}`);
@@ -479,14 +491,14 @@ async function fetchWeatherBundle(city) {
             renderForecast(forecast);
         } catch (fErr) {
             setEndpointStatus("forecast", "err", "Error");
-            $("forecastPreview").innerHTML = `<div class="empty-state">Forecast unavailable (${fErr.message}).</div>`;
-            $("forecastGrid").innerHTML = `<div class="empty-state">Current weather loaded, but /forecast failed (${fErr.message}).</div>`;
+            $("forecastPreview").innerHTML = `<div class="empty-state">Forecast unavailable (${esc(fErr.message)}).</div>`;
+            $("forecastGrid").innerHTML = `<div class="empty-state">Current weather loaded, but /forecast failed (${esc(fErr.message)}).</div>`;
         }
 
         setStatus(`Weather updated for ${requestedCity}.`, "success");
     } catch (err) {
         setEndpointStatus("weather", "err", "Offline");
-        setBackendHealthUI(false, `Could not load weather from ${settings.baseUrl}/weather?city=${requestedCity}. (${err.message})`);
+        setBackendHealthUI(false, `Could not load weather from ${settings.baseUrl}/weather?city=${requestedCity}. (${esc(err.message)})`);
     } finally {
         btn.disabled = false;
         btn.classList.remove("is-loading");
@@ -580,7 +592,7 @@ async function sendChatMessage(rawMessage) {
     } catch (err) {
         setEndpointStatus("chat", "err", "Offline");
         typingEl.remove();
-        appendChatBubble(`Could not reach POST /chat at ${settings.baseUrl} (${err.message}).`, "assistant", true);
+        appendChatBubble(`Could not reach POST /chat at ${settings.baseUrl} (${esc(err.message)}).`, "assistant", true);
     } finally {
         btn.disabled = false;
     }
@@ -621,7 +633,7 @@ function renderLocations() {
     }
 
     if (visible.length === 0) {
-        grid.innerHTML = `<div class="empty-state">No saved cities match "${filter}".</div>`;
+        grid.innerHTML = `<div class="empty-state">No saved cities match "${esc(filter)}".</div>`;
     }
 
     // Dashboard compact preview (up to 4)
@@ -631,7 +643,7 @@ function renderLocations() {
         const mini = document.createElement("div");
         mini.className = "saved-mini-card";
         mini.innerHTML = `
-            <span class="saved-mini-name">${loc.city}</span>
+            <span class="saved-mini-name">${esc(loc.city)}</span>
             <span class="saved-mini-temp">${t === null ? "--°" : `${t}${tempSuffix()}`}</span>
         `;
         mini.addEventListener("click", () => {
@@ -651,13 +663,13 @@ function renderLocations() {
         card.className = "location-card";
         card.innerHTML = `
             <div class="location-card-head">
-                <span class="location-city">${loc.city}</span>
+                <span class="location-city">${esc(loc.city)}</span>
                 <span class="location-temp">${t === null ? "--°" : `${t}${tempSuffix()}`}</span>
             </div>
-            <div class="location-meta">${cond}</div>
+            <div class="location-meta">${esc(cond)}</div>
             <div class="location-actions">
-                <button class="btn btn-secondary btn-sm" type="button" data-load-city="${loc.city}">Open</button>
-                <button class="btn btn-danger-outline btn-sm" type="button" data-del-id="${loc.id}">Remove</button>
+                <button class="btn btn-secondary btn-sm" type="button" data-load-city="${esc(loc.city)}">Open</button>
+                <button class="btn btn-danger-outline btn-sm" type="button" data-del-id="${esc(loc.id)}">Remove</button>
             </div>
         `;
         grid.appendChild(card);
@@ -665,7 +677,7 @@ function renderLocations() {
         if (!cached) {
             requestJson(`/weather?city=${encodeURIComponent(loc.city)}`)
                 .then((w) => {
-                    locationWeatherCache[loc.city] = w;
+                    locationWeatherCache[loc.city] = flattenWeather(w);
                     renderLocations();
                 })
                 .catch(() => {
@@ -696,9 +708,9 @@ async function loadLocations() {
         renderLocations();
     } catch (err) {
         setEndpointStatus("locations", "err", "Offline");
-        $("locationsStatusMessage").textContent = `Could not reach /locations (${err.message}).`;
-        $("locationsGrid").innerHTML = `<div class="empty-state">Unable to load /locations (${err.message}).</div>`;
-        $("savedLocationsPreview").innerHTML = `<div class="empty-state">Saved locations unavailable (${err.message}).</div>`;
+        $("locationsStatusMessage").textContent = `Could not reach /locations (${esc(err.message)}).`;
+        $("locationsGrid").innerHTML = `<div class="empty-state">Unable to load /locations (${esc(err.message)}).</div>`;
+        $("savedLocationsPreview").innerHTML = `<div class="empty-state">Saved locations unavailable (${esc(err.message)}).</div>`;
     }
 }
 
@@ -713,7 +725,7 @@ async function addLocation(cityName) {
         $("newLocationInput").value = "";
         await loadLocations();
     } catch (err) {
-        $("locationsStatusMessage").textContent = `Failed to save "${city}" (${err.message}).`;
+        $("locationsStatusMessage").textContent = `Failed to save "${city}" (${esc(err.message)}).`;
     }
 }
 
@@ -722,7 +734,7 @@ async function deleteLocation(id) {
         await requestJson(`/locations/${encodeURIComponent(id)}`, { method: "DELETE" });
         await loadLocations();
     } catch (err) {
-        $("locationsStatusMessage").textContent = `Failed to remove location (${err.message}).`;
+        $("locationsStatusMessage").textContent = `Failed to remove location (${esc(err.message)}).`;
     }
 }
 

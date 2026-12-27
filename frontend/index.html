@@ -131,7 +131,7 @@
                         <span class="status-dot offline" id="sidebarStatusDot"></span>
                         <span class="status-label" id="sidebarStatusText">API Offline</span>
                     </div>
-                    <div class="status-host" id="sidebarApiUrl">127.0.0.1:8000</div>
+                    <div class="status-host" id="sidebarApiUrl">weathergpt-backend-pkcy.onrender.com</div>
                 </div>
             </div>
         </aside>
@@ -197,7 +197,7 @@
             <!-- Inline API Status / Error Notice -->
             <div class="status-banner-wrap">
                 <div class="status-banner" id="statusMessage" role="status">
-                    <span class="status-banner-text" id="statusBannerText">Checking backend connection at http://127.0.0.1:8000...</span>
+                    <span class="status-banner-text" id="statusBannerText">Checking backend connection at https://weathergpt-backend-pkcy.onrender.com...</span>
                     <button class="btn btn-secondary btn-sm" id="statusRetryBtn" type="button">Retry</button>
                 </div>
             </div>
@@ -497,7 +497,7 @@
                             <form class="settings-form" id="settingsForm">
                                 <div class="form-field">
                                     <label for="apiBaseUrlInput">Backend API Base URL</label>
-                                    <input type="url" id="apiBaseUrlInput" value="http://127.0.0.1:8000" required>
+                                    <input type="url" id="apiBaseUrlInput" value="https://weathergpt-backend-pkcy.onrender.com" required>
                                 </div>
 
                                 <div class="form-row-2">
@@ -543,7 +543,7 @@
                                 <div class="sys-row"><span>Application</span><strong>WeatherGPT</strong></div>
                                 <div class="sys-row"><span>Version</span><strong>v2.0.0</strong></div>
                                 <div class="sys-row"><span>Frontend</span><strong>HTML5 / CSS3 / Vanilla JS</strong></div>
-                                <div class="sys-row"><span>Active API</span><strong id="sysApiBase">http://127.0.0.1:8000</strong></div>
+                                <div class="sys-row"><span>Active API</span><strong id="sysApiBase">https://weathergpt-backend-pkcy.onrender.com</strong></div>
                                 <div class="sys-row"><span>Theme</span><strong id="sysTheme">Dark Navy</strong></div>
                                 <div class="sys-row"><span>Unit</span><strong id="sysUnit">Celsius (°C)</strong></div>
                             </div>
@@ -596,5 +596,6 @@
     </div>
 
     <script src="script.js"></script>
+<script src="features.js"></script>
 </body>
 </html>
