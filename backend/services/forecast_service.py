@@ -84,7 +84,8 @@ async def get_forecast(city: str, days: int = 7) -> dict:
                 "precipitation_probability,"
                 "precipitation,"
                 "wind_speed_10m,"
-                "weather_code"
+                "weather_code,"
+                "relative_humidity_2m"
             ),
             "forecast_days": days,
             "timezone": "auto",
@@ -314,6 +315,8 @@ async def get_forecast(city: str, days: int = 7) -> dict:
             "rain_probability_percent": hourly_rain_probs[index],
             "precipitation_mm": hourly_precipitation[index],
             "wind_speed_kmh": hourly_winds[index],
+            "humidity_percent": (hourly.get("relative_humidity_2m") or [])[index]
+            if index < len(hourly.get("relative_humidity_2m") or []) else None,
             "weather_code": code,
             "condition": get_weather_description(code),
         })
