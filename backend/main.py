@@ -61,10 +61,13 @@ An AI-powered weather forecasting backend using Open-Meteo.
 )
 
 
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "https://weathergpt-frontend-vrgk.onrender.com"
+        "https://weathergpt-frontend-vrgk.onrender.com",
+        "http://localhost:5500",
+        "http://127.0.0.1:5500",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -92,6 +95,7 @@ def health_check():
     }
 
 
+# Register API routers
 app.include_router(weather_router)
 app.include_router(forecast_router)
 app.include_router(alerts_router)
