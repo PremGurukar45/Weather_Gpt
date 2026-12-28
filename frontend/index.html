@@ -7,7 +7,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="style.css">
 </head>
@@ -129,9 +129,9 @@
                 <div class="sidebar-status-card" id="sidebarStatusCard">
                     <div class="status-row">
                         <span class="status-dot offline" id="sidebarStatusDot"></span>
-                        <span class="status-label" id="sidebarStatusText">API Offline</span>
+                        <span class="status-label" id="sidebarStatusText">Offline</span>
                     </div>
-                    <div class="status-host" id="sidebarApiUrl">weathergpt-backend-pkcy.onrender.com</div>
+                    <div class="status-host" id="sidebarApiUrl" hidden></div>
                 </div>
             </div>
         </aside>
@@ -197,7 +197,7 @@
             <!-- Inline API Status / Error Notice -->
             <div class="status-banner-wrap">
                 <div class="status-banner" id="statusMessage" role="status">
-                    <span class="status-banner-text" id="statusBannerText">Checking backend connection at https://weathergpt-backend-pkcy.onrender.com...</span>
+                    <span class="status-banner-text" id="statusBannerText">Connecting to weather service...</span>
                     <button class="btn btn-secondary btn-sm" id="statusRetryBtn" type="button">Retry</button>
                 </div>
             </div>
@@ -225,7 +225,7 @@
                                     <span class="hero-unit" id="temperatureUnit">°C</span>
                                 </div>
                                 <p class="hero-condition">
-                                    <span id="conditionText">Backend telemetry unavailable</span>
+                                    <span id="conditionText">Waiting for weather data</span>
                                     <span class="dot-sep">•</span>
                                     <span>Feels like <strong id="feelsLike">--°C</strong></span>
                                 </p>
@@ -329,7 +329,7 @@
                             <div class="card-header">
                                 <div>
                                     <h3>Weather Alerts</h3>
-                                    <p>Active warnings from <code>GET /alerts</code></p>
+                                    <p>Warnings for your selected city</p>
                                 </div>
                                 <button class="btn btn-secondary btn-sm" type="button" data-view-jump="alerts">All Alerts</button>
                             </div>
@@ -358,7 +358,7 @@
                     <div class="section-header">
                         <div>
                             <h2 id="forecastCityTitle">7-Day Forecast — Nagpur</h2>
-                            <p>Live daily forecast retrieved from <code>GET /forecast</code></p>
+                            <p>Highs, lows and rain chance by day</p>
                         </div>
                         <div class="segmented-control" role="group" aria-label="Forecast range">
                             <button class="day-range-btn" type="button" data-days="3">3 Days</button>
@@ -394,7 +394,7 @@
                     <div class="section-header">
                         <div>
                             <h2>Active Weather Alerts</h2>
-                            <p>Real-time warnings synced from <code>GET /alerts</code></p>
+                            <p>Current warnings for your selected city</p>
                         </div>
                         <button class="btn btn-secondary btn-sm" id="refreshAlertsBtn" type="button">Refresh Alerts</button>
                     </div>
@@ -430,7 +430,7 @@
                     <div class="section-header">
                         <div>
                             <h2>WeatherGPT Assistant</h2>
-                            <p>Rule-based weather Q&amp;A powered by <code>POST /chat</code></p>
+                            <p>Ask about rain, clothing or alerts</p>
                         </div>
                         <div class="header-inline-actions">
                             <span class="pill-badge" id="chatContextCity">City: Nagpur</span>
@@ -460,7 +460,7 @@
                     <div class="section-header">
                         <div>
                             <h2>Saved Locations</h2>
-                            <p>Manage favorite cities stored via <code>/locations</code></p>
+                            <p>Keep the cities you check often</p>
                         </div>
                         <button class="btn btn-secondary btn-sm" id="refreshLocationsBtn" type="button">Sync Locations</button>
                     </div>
@@ -473,7 +473,7 @@
                             </form>
                             <input type="text" id="filterLocationInput" class="filter-input" placeholder="Filter saved cities...">
                         </div>
-                        <p class="helper-text" id="locationsStatusMessage">Synced with backend <code>/locations</code> endpoint.</p>
+                        <p class="helper-text" id="locationsStatusMessage"></p>
                         <div class="locations-grid" id="locationsGrid">
                             <div class="empty-state">No saved locations loaded yet.</div>
                         </div>
@@ -495,10 +495,13 @@
                                 <h3>Application Preferences</h3>
                             </div>
                             <form class="settings-form" id="settingsForm">
-                                <div class="form-field">
-                                    <label for="apiBaseUrlInput">Backend API Base URL</label>
-                                    <input type="url" id="apiBaseUrlInput" value="https://weathergpt-backend-pkcy.onrender.com" required>
-                                </div>
+                                <details class="advanced-section">
+                                    <summary>Advanced connection settings</summary>
+                                    <div class="form-field">
+                                        <label for="apiBaseUrlInput">Backend API Base URL</label>
+                                        <input type="url" id="apiBaseUrlInput" value="http://127.0.0.1:8000" required>
+                                    </div>
+                                </details>
 
                                 <div class="form-row-2">
                                     <div class="form-field">
@@ -543,14 +546,15 @@
                                 <div class="sys-row"><span>Application</span><strong>WeatherGPT</strong></div>
                                 <div class="sys-row"><span>Version</span><strong>v2.0.0</strong></div>
                                 <div class="sys-row"><span>Frontend</span><strong>HTML5 / CSS3 / Vanilla JS</strong></div>
-                                <div class="sys-row"><span>Active API</span><strong id="sysApiBase">https://weathergpt-backend-pkcy.onrender.com</strong></div>
+                                <div class="sys-row"><span>API Endpoint</span><strong id="sysApiBase">Hidden</strong></div>
                                 <div class="sys-row"><span>Theme</span><strong id="sysTheme">Dark Navy</strong></div>
                                 <div class="sys-row"><span>Unit</span><strong id="sysUnit">Celsius (°C)</strong></div>
                             </div>
                         </article>
                     </div>
 
-                    <article class="card section-block">
+                    <details class="card section-block advanced-section">
+                        <summary>API diagnostics</summary>
                         <div class="card-header">
                             <div>
                                 <h3>API Health Monitor</h3>
@@ -589,16 +593,13 @@
                                 <div class="api-desc">Saved favorite cities</div>
                             </div>
                         </div>
-                    </article>
+                    </details>
                 </section>
             </main>
         </div>
     </div>
 
     <script src="script.js"></script>
-<script src="features.js"></script>
-<script src="scores.js"></script>
-<script src="airmode.js"></script>
-<script src="publicview.js"></script>
+  <script src="features.js"></script>
 </body>
 </html>

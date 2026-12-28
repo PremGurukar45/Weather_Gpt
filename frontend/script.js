@@ -7,7 +7,7 @@ const STORAGE_KEY = "weathergpt_settings_v2";
 const CHAT_STORAGE_KEY = "weathergpt_chat_history_v1";
 
 const DEFAULT_SETTINGS = {
-    baseUrl: "https://weathergpt-backend-pkcy.onrender.com",
+    baseUrl: `http://${/^(localhost|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname) ? location.hostname : "127.0.0.1"}:8000`,
     defaultCity: "Nagpur",
     unit: "C",
     darkMode: true,
@@ -32,6 +32,8 @@ let savedLocations = [];
 let locationWeatherCache = {};
 
 const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+let weatherRequest = 0;
 
 /* ---------------- SETTINGS & STORAGE ---------------- */
 
@@ -40,8 +42,6 @@ function loadSettings() {
         const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("weathergpt_settings_v1");
         if (!raw) return { ...DEFAULT_SETTINGS };
         const p = JSON.parse(raw);
-        // Older builds saved a localhost default, which cannot work on the live site.
-        if (/127\.0\.0\.1|localhost/.test(p.baseUrl || "") && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) p.baseUrl = "";
         return {
             baseUrl: (p.baseUrl || DEFAULT_SETTINGS.baseUrl).replace(/\/+$/, ""),
             defaultCity: p.defaultCity || DEFAULT_SETTINGS.defaultCity,
@@ -85,6 +85,28 @@ function applySidebarCollapse(collapsed) {
 }
 
 /* ---------------- HELPERS ---------------- */
+
+/* Converts the backend's response shapes into the fields the screens read. */
+function adapt(data) {
+  if (!data || typeof data !== "object") return data;
+  const place = data.location?.name;
+  if (data.current) {
+    const c = data.current;
+    return { city: place, temperature: c.temperature_c, feels_like: c.feels_like_c, description: c.condition,
+      humidity: c.humidity_percent, wind_speed: c.wind_speed_kmh };
+  }
+  if (Array.isArray(data.daily)) {
+    return { daily: data.daily.map((d) => ({ date: d.date, description: d.condition, max_temp: d.max_temperature_c,
+      min_temp: d.min_temperature_c, rain_probability: d.rain_probability_percent })) };
+  }
+  if (Array.isArray(data.alerts)) {
+    return { alerts: data.alerts.map((a) => {
+      const name = String(a.type || "weather alert").replace(/_/g, " ");
+      return { ...a, title: a.title || name.charAt(0).toUpperCase() + name.slice(1), city: a.city || place };
+    }) };
+  }
+  return data;
+}
 
 function firstDefined(object, keys, fallback = null) {
     if (!object || typeof object !== "object") return fallback;
@@ -145,9 +167,9 @@ function setBackendHealthUI(isOnline, message) {
     sidebarDot.classList.toggle("offline", !isOnline);
 
     $("healthLabel").textContent = isOnline ? "Online" : "Offline";
-    $("sidebarStatusText").textContent = isOnline ? "API Online" : "API Offline";
-    $("sidebarApiUrl").textContent = settings.baseUrl.replace(/^https?:\/\//, "");
-    if ($("sysApiBase")) $("sysApiBase").textContent = settings.baseUrl;
+    $("sidebarStatusText").textContent = isOnline ? "Connected" : "Offline";
+    if ($("sidebarApiUrl")) $("sidebarApiUrl").textContent = "";
+    if ($("sysApiBase")) $("sysApiBase").textContent = isOnline ? "Connected (hidden)" : "Not connected";
 
     if (message) setStatus(message, isOnline ? "success" : "error");
 }
@@ -163,18 +185,18 @@ function updateActiveCityUI(city) {
 
 async function requestJson(path, options = {}) {
     const response = await fetch(`${settings.baseUrl}${path}`, {
+    ...options,
         headers: {
             "Content-Type": "application/json",
             ...(options.headers || {})
-        },
-        ...options
+        }
     });
     if (!response.ok) {
         const detail = await response.text().catch(() => "");
         throw new Error(detail || `HTTP ${response.status}`);
     }
     const ct = response.headers.get("content-type") || "";
-    return ct.includes("application/json") ? response.json() : response.text();
+    return ct.includes("application/json") ? adapt(await response.json()) : response.text();
 }
 
 /* ---------------- CLOCK & NAVIGATION ---------------- */
@@ -213,26 +235,16 @@ async function checkHealth(announce = false) {
     try {
         await requestJson("/health");
         setEndpointStatus("health", "ok", "Online");
-        setBackendHealthUI(true, announce ? `Connected to backend at ${settings.baseUrl}.` : null);
+        setBackendHealthUI(true, announce ? "Connected to weather service." : null);
         return true;
     } catch (err) {
         setEndpointStatus("health", "err", "Offline");
-        setBackendHealthUI(false, announce ? `Backend unreachable at ${settings.baseUrl} (${esc(err.message)}).` : null);
+        setBackendHealthUI(false, announce ? `Weather service unreachable (${err.message}).` : null);
         return false;
     }
 }
 
 /* ---------------- /WEATHER ---------------- */
-
-// Flattens {location:{name}, current:{temperature_c,...}} into the keys the renderers read.
-function flattenWeather(w) {
-    const c = (w && w.current) || {};
-    return { ...c, city: w?.location?.name, temperature: c.temperature_c, feels_like: c.feels_like_c,
-        wind_speed: c.wind_speed_kmh, source: w?.source };
-}
-function esc(v) {
-    return String(v ?? "").replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-}
 
 function renderCurrentWeather(data, requestedCity) {
     lastWeatherData = data;
@@ -257,9 +269,14 @@ function renderCurrentWeather(data, requestedCity) {
     $("windSpeed").textContent = wind === null ? "-- km/h" : `${Math.round(Number(wind))} km/h`;
     $("pressure").textContent = pressure === null ? "-- hPa" : `${Math.round(Number(pressure))} hPa`;
     $("visibility").textContent = visibility === null ? "-- km" : `${Number(visibility).toFixed(1)} km`;
-    $("sunrise").textContent = sunrise ? String(sunrise).slice(-5) : "--:--";
-    $("sunset").textContent = sunset ? String(sunset).slice(-5) : "--:--";
-    $("updatedAt").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    $("sunrise").textContent = sunrise ? (String(sunrise).match(/\d{1,2}:\d\d(\s?[AP]M)?/i)?.[0] ?? "--:--") : "--:--";
+    $("sunset").textContent = sunset ? (String(sunset).match(/\d{1,2}:\d\d(\s?[AP]M)?/i)?.[0] ?? "--:--") : "--:--";
+    const hint = (id, text) => { $(id).nextElementSibling.textContent = text; };
+  hint("humidity", humidity === null ? "Not provided" : humidity >= 70 ? "Humid, feels sticky" : humidity >= 35 ? "Comfortable" : "Dry air");
+  hint("windSpeed", wind === null ? "Not provided" : wind < 12 ? "Light breeze" : wind < 30 ? "Breezy" : "Strong wind");
+  hint("pressure", pressure === null ? "Not provided" : pressure < 1005 ? "Low, unsettled" : pressure > 1020 ? "High, settled" : "Normal range");
+  hint("visibility", visibility === null ? "Not provided" : visibility >= 8 ? "Clear view" : visibility >= 3 ? "Hazy" : "Poor, drive carefully");
+  $("updatedAt").textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 /* ---------------- /FORECAST + TREND CHART ---------------- */
@@ -274,8 +291,8 @@ function renderTrendChart(days) {
     const points = days
         .map((d, i) => ({
             label: i === 0 ? "Today" : (firstDefined(d, ["date", "day"], `D${i + 1}`) || "").toString().slice(-5),
-            high: formatTemp(firstDefined(d, ["max_temp", "temp_max", "max", "max_temp_c", "max_temperature_c", "temperature"])),
-            low: formatTemp(firstDefined(d, ["min_temp", "temp_min", "min", "min_temp_c", "min_temperature_c"]))
+            high: formatTemp(firstDefined(d, ["max_temp", "temp_max", "max", "max_temp_c", "temperature"])),
+            low: formatTemp(firstDefined(d, ["min_temp", "temp_min", "min", "min_temp_c"]))
         }))
         .filter((p) => p.high !== null || p.low !== null);
 
@@ -321,7 +338,7 @@ function renderTrendChart(days) {
                 <text x="${x}" y="${y + 16}" text-anchor="middle" fill="#94A3B8" font-size="11">${v}°</text>
             `).join("")}
             ${points.map((p, i) => `
-                <text x="${padX + i * stepX}" y="${h - 10}" text-anchor="middle" fill="#64748B" font-size="11">${p.label}</text>
+                <text x="${padX + i * stepX}" y="${h - 10}" text-anchor="middle" fill="#64748B" font-size="11">${esc(p.label)}</text>
             `).join("")}
         </svg>
     `;
@@ -342,19 +359,19 @@ function renderForecast(payload) {
         return;
     }
 
-    const sliced = days.slice(0, forecastDays);
-    renderTrendChart(sliced);
+    const sliced = days.slice(0, 7);
+  renderTrendChart(days.slice(0, forecastDays));
 
     sliced.forEach((day, index) => {
         const dateValue = firstDefined(day, ["date", "datetime", "day"]);
-        const dateObj = dateValue ? new Date(dateValue) : new Date(Date.now() + index * 86400000);
+        const dateObj = dateValue ? new Date(/^\d{4}-\d\d-\d\d$/.test(dateValue) ? `${dateValue}T00:00` : dateValue) : new Date(Date.now() + index * 86400000);
         const dayShort = index === 0 ? "Today" : dateObj.toLocaleDateString(undefined, { weekday: "short" });
         const dateLabel = Number.isNaN(dateObj.getTime()) ? "" : dateObj.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-        const high = formatTemp(firstDefined(day, ["max_temp", "temp_max", "max", "max_temp_c", "max_temperature_c", "temperature"]));
-        const low = formatTemp(firstDefined(day, ["min_temp", "temp_min", "min", "min_temp_c", "min_temperature_c"]));
+        const high = formatTemp(firstDefined(day, ["max_temp", "temp_max", "max", "max_temp_c", "temperature"]));
+        const low = formatTemp(firstDefined(day, ["min_temp", "temp_min", "min", "min_temp_c"]));
         const desc = firstDefined(day, ["description", "condition", "weather"], "Forecast");
-        const rainProb = firstDefined(day, ["rain_probability", "precipitation_probability", "pop", "chance_of_rain", "rain_probability_percent"]);
+        const rainProb = firstDefined(day, ["rain_probability", "precipitation_probability", "pop", "chance_of_rain"]);
         const icon = weatherEmoji(desc);
 
         // Dashboard 7-day strip card
@@ -385,8 +402,8 @@ function renderForecast(payload) {
                 </div>
             ` : ""}
         `;
-        grid.appendChild(card);
-    });
+        if (index < forecastDays) grid.appendChild(card);
+  });
 }
 
 /* ---------------- /ALERTS ---------------- */
@@ -430,7 +447,7 @@ function renderAlerts(payload) {
         else moderate++;
 
         const desc = firstDefined(alert, ["description", "message", "summary", "detail"], "No details provided.");
-        const area = firstDefined(alert, ["city", "area", "region"], "");
+        const area = firstDefined(alert, ["city", "area", "region", "location"], "");
 
         const card = document.createElement("article");
         card.className = `alert-card severity-${sevClass}`;
@@ -472,8 +489,8 @@ async function fetchWeatherBundle(city) {
         return;
     }
 
-    updateActiveCityUI(requestedCity);
-    const btn = $("searchButton");
+    const ticket = ++weatherRequest;
+  const btn = $("searchButton");
     btn.disabled = true;
     btn.classList.add("is-loading");
     setStatus(`Loading weather for ${requestedCity}...`);
@@ -483,10 +500,13 @@ async function fetchWeatherBundle(city) {
         const weather = await requestJson(`/weather${q}`);
         setEndpointStatus("weather", "ok", "Online");
         setBackendHealthUI(true);
-        renderCurrentWeather(flattenWeather(weather), requestedCity);
+        if (ticket !== weatherRequest) return;
+    renderCurrentWeather(weather, requestedCity);
+    loadAlerts();
 
         try {
-            const forecast = await requestJson(`/forecast${q}&days=${forecastDays}`);
+            const forecast = await requestJson(`/forecast${q}&days=7`);
+      if (ticket !== weatherRequest) return;
             setEndpointStatus("forecast", "ok", "Online");
             renderForecast(forecast);
         } catch (fErr) {
@@ -496,9 +516,12 @@ async function fetchWeatherBundle(city) {
         }
 
         setStatus(`Weather updated for ${requestedCity}.`, "success");
+    $("cityInput").value = activeCity;
     } catch (err) {
-        setEndpointStatus("weather", "err", "Offline");
-        setBackendHealthUI(false, `Could not load weather from ${settings.baseUrl}/weather?city=${requestedCity}. (${esc(err.message)})`);
+    if (ticket !== weatherRequest) return;
+    $("cityInput").value = activeCity;
+    setEndpointStatus("weather", "err", "Offline");
+        setBackendHealthUI(false, `Could not load weather from ${settings.baseUrl}/weather?city=${requestedCity}. (${err.message})`);
     } finally {
         btn.disabled = false;
         btn.classList.remove("is-loading");
@@ -571,9 +594,9 @@ function appendChatBubble(text, sender, persist = true, timeStr = null, isTyping
 
 async function sendChatMessage(rawMessage) {
     const question = (rawMessage || $("chatInput").value).trim();
-    if (!question) return;
+    if (!question || $("chatSendBtn").disabled) return;
 
-    appendChatBubble(question, "user", true);
+  appendChatBubble(question, "user", true);
     $("chatInput").value = "";
 
     const btn = $("chatSendBtn");
@@ -592,7 +615,7 @@ async function sendChatMessage(rawMessage) {
     } catch (err) {
         setEndpointStatus("chat", "err", "Offline");
         typingEl.remove();
-        appendChatBubble(`Could not reach POST /chat at ${settings.baseUrl} (${esc(err.message)}).`, "assistant", true);
+        appendChatBubble(`Could not reach POST /chat at ${settings.baseUrl} (${err.message}).`, "assistant", false);
     } finally {
         btn.disabled = false;
     }
@@ -677,7 +700,7 @@ function renderLocations() {
         if (!cached) {
             requestJson(`/weather?city=${encodeURIComponent(loc.city)}`)
                 .then((w) => {
-                    locationWeatherCache[loc.city] = flattenWeather(w);
+                    locationWeatherCache[loc.city] = w;
                     renderLocations();
                 })
                 .catch(() => {
@@ -704,11 +727,11 @@ async function loadLocations() {
         const payload = await requestJson("/locations");
         setEndpointStatus("locations", "ok", "Online");
         savedLocations = normalizeLocations(payload);
-        $("locationsStatusMessage").textContent = `Synced ${savedLocations.length} saved location(s) from /locations.`;
+        $("locationsStatusMessage").textContent = `${savedLocations.length} saved cities`;
         renderLocations();
     } catch (err) {
         setEndpointStatus("locations", "err", "Offline");
-        $("locationsStatusMessage").textContent = `Could not reach /locations (${esc(err.message)}).`;
+        $("locationsStatusMessage").textContent = `Could not reach /locations (${err.message}).`;
         $("locationsGrid").innerHTML = `<div class="empty-state">Unable to load /locations (${esc(err.message)}).</div>`;
         $("savedLocationsPreview").innerHTML = `<div class="empty-state">Saved locations unavailable (${esc(err.message)}).</div>`;
     }
@@ -717,7 +740,11 @@ async function loadLocations() {
 async function addLocation(cityName) {
     const city = (cityName || $("newLocationInput").value).trim();
     if (!city) return;
-    try {
+  if (savedLocations.some((l) => l.city.toLowerCase() === city.toLowerCase())) {
+    $("locationsStatusMessage").textContent = `${city} is already saved.`;
+    return;
+  }
+  try {
         await requestJson("/locations", {
             method: "POST",
             body: JSON.stringify({ city })
@@ -725,7 +752,7 @@ async function addLocation(cityName) {
         $("newLocationInput").value = "";
         await loadLocations();
     } catch (err) {
-        $("locationsStatusMessage").textContent = `Failed to save "${city}" (${esc(err.message)}).`;
+        $("locationsStatusMessage").textContent = `Failed to save "${city}" (${err.message}).`;
     }
 }
 
@@ -734,7 +761,7 @@ async function deleteLocation(id) {
         await requestJson(`/locations/${encodeURIComponent(id)}`, { method: "DELETE" });
         await loadLocations();
     } catch (err) {
-        $("locationsStatusMessage").textContent = `Failed to remove location (${esc(err.message)}).`;
+        $("locationsStatusMessage").textContent = `Failed to remove location (${err.message}).`;
     }
 }
 
@@ -790,9 +817,9 @@ function bindEvents() {
             btn.classList.add("active");
             forecastDays = Number(btn.dataset.days) || 7;
             $("forecastCityTitle").textContent = `${forecastDays}-Day Forecast — ${activeCity}`;
-            fetchWeatherBundle(activeCity);
-        });
+            if (lastForecastPayload) renderForecast(lastForecastPayload);
     });
+  });
 
     // Alerts
     $("refreshAlertsBtn").addEventListener("click", loadAlerts);
@@ -827,9 +854,10 @@ function bindEvents() {
         settings.baseUrl = $("apiBaseUrlInput").value.trim().replace(/\/+$/, "");
         settings.defaultCity = $("defaultCityInput").value.trim() || "Nagpur";
         settings.unit = $("unitSelect").value === "F" ? "F" : "C";
-        saveSettings();
-        applyUnitUI();
-        setStatus(`Configuration saved. Targeting ${settings.baseUrl}.`, "success");
+        activeCity = settings.defaultCity;
+    saveSettings();
+    applyUnitUI();
+    setStatus("Configuration saved.", "success");
         if (lastWeatherData) renderCurrentWeather(lastWeatherData, activeCity);
         if (lastForecastPayload) renderForecast(lastForecastPayload);
         bootstrapData();
