@@ -32,7 +32,21 @@ function scoreHours(span, kind) {
     return { score, label, reasons: reasons.length ? reasons : ["no limit crossed"] };
 }
 
-if (typeof module !== "undefined") module.exports = { scoreHours };
+/* Lowers the exercise score for poor air (US AQI). Chosen cut-offs, not medical advice. */
+function applyAir(r, aqi) {
+    if (!r) return r;
+    const reasons = r.reasons.filter((x) => x !== "no limit crossed");
+    let score = r.score;
+    if (aqi == null) reasons.push("air quality not checked");
+    else if (aqi > 100) {
+        score = Math.max(0, score - (aqi > 150 ? 65 : 35));
+        reasons.push(`poor air (US AQI ${aqi})`);
+    }
+    const label = score >= 70 ? "Suitable" : score >= 40 ? "Moderate" : "Poor";
+    return { score, label, reasons: reasons.length ? reasons : ["no limit crossed"] };
+}
+
+if (typeof module !== "undefined") module.exports = { scoreHours, applyAir };
 
 if (typeof document !== "undefined") (() => {
     const names = { drying: "Clothes drying", bike: "Two-wheeler", exercise: "Outdoor exercise", spraying: "Crop spraying" };
@@ -51,9 +65,14 @@ if (typeof document !== "undefined") (() => {
             const data = await requestJson(`/forecast?city=${encodeURIComponent(city)}&days=2`);
             const now = new Date().toLocaleString("sv-SE", { timeZone: data.location.timezone }).slice(0, 13);
             const hours = data.hourly.filter((h) => h.time.replace("T", " ").slice(0, 13) >= now).slice(0, 3);
+            let aqi = null;
+            try {
+                const res = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${data.location.latitude}&longitude=${data.location.longitude}&current=us_aqi&timezone=auto`);
+                if (res.ok) aqi = (await res.json()).current.us_aqi;
+            } catch { /* score still shows, marked as not checked */ }
             const colors = { Suitable: "var(--green)", Moderate: "var(--amber)", Poor: "var(--red)" };
             out.innerHTML = Object.entries(names).map(([kind, name]) => {
-                const r = scoreHours(hours, kind);
+                const r = kind === "exercise" ? applyAir(scoreHours(hours, kind), aqi) : scoreHours(hours, kind);
                 return r ? `<p><strong>${name}: <span style="color:${colors[r.label]}">${r.score}/100 ${r.label}</span></strong><br>${esc(r.reasons.join("; "))}</p>`
                     : `<p><strong>${name}:</strong> not enough forecast data.</p>`;
             }).join("")
