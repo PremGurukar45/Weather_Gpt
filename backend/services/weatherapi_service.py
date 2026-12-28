@@ -163,6 +163,7 @@ def build_forecast_response(data: dict, days: int = 7) -> dict:
                 "time": hour["time"],
                 "temperature_c": hour["temp_c"],
                 "feels_like_c": hour["feelslike_c"],
+                "humidity_percent": hour["humidity"],
                 "rain_probability_percent": hour["chance_of_rain"],
                 "precipitation_mm": hour["precip_mm"],
                 "wind_speed_kmh": hour["wind_kph"],
