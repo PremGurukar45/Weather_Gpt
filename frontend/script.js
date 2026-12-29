@@ -253,43 +253,51 @@ async function checkHealth(announce = false) {
 
 /* ---------------- ONE CURATED LANDMARK IMAGE PER CITY ---------------- */
 
+
 const CITY_LANDMARKS = {
-    "mumbai": "Taj Mahal Palace Mumbai",
-    "pune": "Sinhagad Fort Pune",
-    "nagpur": "Deekshabhoomi Nagpur",
-    "jaipur": "Hawa Mahal Jaipur",
-    "delhi": "India Gate New Delhi",
-    "agra": "Taj Mahal Agra",
-    "bengaluru": "Vidhana Soudha Bengaluru",
-    "bangalore": "Vidhana Soudha Bengaluru",
-    "hyderabad": "Charminar Hyderabad",
-    "kolkata": "Victoria Memorial Kolkata",
-    "chennai": "Marina Beach Chennai",
-    "ahmedabad": "Sabarmati Riverfront Ahmedabad",
-    "udaipur": "Lake Pichola Udaipur",
-    "varanasi": "Dashashwamedh Ghat Varanasi",
-    "srinagar": "Dal Lake Srinagar",
-    "amritsar": "Golden Temple Amritsar",
-    "mysuru": "Mysore Palace Mysuru",
-    "mysore": "Mysore Palace Mysuru",
-    "jodhpur": "Mehrangarh Fort Jodhpur",
+    "mumbai": "Taj Mahal Palace Hotel",
+    "pune": "Sinhagad",
+    "nagpur": "Deekshabhoomi",
+    "jaipur": "Hawa Mahal",
+    "delhi": "India Gate",
+    "agra": "Taj Mahal",
+    "bengaluru": "Vidhana Soudha",
+    "bangalore": "Vidhana Soudha",
+    "hyderabad": "Charminar",
+    "kolkata": "Victoria Memorial, Kolkata",
+    "chennai": "Marina Beach",
+    "ahmedabad": "Sabarmati Riverfront",
+    "udaipur": "Lake Pichola",
+    "varanasi": "Dashashwamedh Ghat",
+    "srinagar": "Dal Lake",
+    "amritsar": "Golden Temple, Amritsar",
+    "mysuru": "Mysore Palace",
+    "mysore": "Mysore Palace",
+    "jodhpur": "Mehrangarh Fort",
     "jaisalmer": "Jaisalmer Fort",
-    "lucknow": "Bara Imambara Lucknow",
-    "bhopal": "Taj ul Masajid Bhopal",
-    "guwahati": "Kamakhya Temple Guwahati",
-    "madurai": "Meenakshi Amman Temple Madurai",
-    "visakhapatnam": "RK Beach Visakhapatnam",
-    "vizag": "RK Beach Visakhapatnam",
-    "nashik": "Trimbakeshwar Temple Nashik",
-    "paris": "Eiffel Tower Paris",
-    "london": "Big Ben Westminster London",
-    "new york": "Statue of Liberty New York",
-    "tokyo": "Tokyo Tower Japan",
-    "dubai": "Burj Khalifa Dubai",
-    "singapore": "Marina Bay Sands Singapore",
-    "rome": "Colosseum Rome",
+    "lucknow": "Bara Imambara",
+    "bhopal": "Taj-ul-Masajid",
+    "guwahati": "Kamakhya Temple",
+    "madurai": "Meenakshi Amman Temple",
+    "visakhapatnam": "Visakhapatnam",
+    "vizag": "Visakhapatnam",
+    "nashik": "Trimbakeshwar Shiva Temple",
+    "paris": "Eiffel Tower",
+    "london": "Big Ben",
+    "new york": "Statue of Liberty",
+    "tokyo": "Tokyo Tower",
+    "dubai": "Burj Khalifa",
+    "singapore": "Marina Bay Sands",
+    "rome": "Colosseum",
     "sydney": "Sydney Opera House",
-    "cape town": "Table Mountain Cape Town"
+    "cape town": "Table Mountain"
+};
+
+const CITY_IMAGE_FALLBACKS = {
+    "mumbai": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Taj_Mahal_Palace_Hotel_photo.jpg",
+    "pune": "https://upload.wikimedia.org/wikipedia/commons/f/f5/Sinhagad.jpg",
+    "nagpur": "https://upload.wikimedia.org/wikipedia/commons/c/c9/Dheekshabhoomi_in_Nagpur.jpg",
+    "jaipur": "https://upload.wikimedia.org/wikipedia/commons/4/41/East_facade_Hawa_Mahal_Jaipur_from_ground_level_%28July_2022%29_-_img_01.jpg"
 };
 
 const citySceneCache = new Map();
@@ -298,52 +306,44 @@ async function setCityScene(cityName) {
     const image = document.getElementById("citySceneImage");
     if (!image) return;
 
-    const city = String(cityName || "").trim();
+    const city = String(cityName || "").split(",")[0].trim();
     if (!city) return;
 
     const key = city.toLowerCase();
-    const landmark = CITY_LANDMARKS[key] || `${city} famous landmark cityscape`;
-    image.alt = `${landmark} — ${city}`;
+    const page = CITY_LANDMARKS[key] || city;
+    image.alt = `${page} — ${city}`;
+    image.loading = "eager";
+    image.decoding = "async";
 
     if (citySceneCache.has(key)) {
         image.src = citySceneCache.get(key);
         return;
     }
 
-    // Search Wikimedia Commons for a landmark-specific photograph.
-    // The query is fixed to the selected city's best-known attraction;
-    // it does not vary with weather or time of day.
-    const params = new URLSearchParams({
-        action: "query",
-        generator: "search",
-        gsrsearch: `filetype:bitmap ${landmark}`,
-        gsrnamespace: "6",
-        gsrlimit: "8",
-        prop: "imageinfo",
-        iiprop: "url",
-        iiurlwidth: "1800",
-        format: "json",
-        origin: "*"
-    });
-
     try {
-        const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`);
-        if (!response.ok) throw new Error("Image search unavailable");
-        const payload = await response.json();
-        const pages = Object.values(payload?.query?.pages || {});
-        const candidate = pages.find((page) => {
-            const title = String(page.title || "").toLowerCase();
-            return /\.(jpe?g|png|webp)$/i.test(title) && page.imageinfo?.[0]?.thumburl;
-        });
-        const imageUrl = candidate?.imageinfo?.[0]?.thumburl;
-        if (!imageUrl) throw new Error("No landmark photo found");
+        const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`;
+        const response = await fetch(url);
+
+        if (!response.ok) throw new Error(`Wikipedia HTTP ${response.status}`);
+
+        const data = await response.json();
+        const imageUrl = data.originalimage?.source || data.thumbnail?.source;
+
+        if (!imageUrl) throw new Error("No landmark image returned");
 
         citySceneCache.set(key, imageUrl);
         image.src = imageUrl;
+
     } catch (error) {
-        // Keep the existing weather hero gradient if no verified photo is returned.
-        image.removeAttribute("src");
-        console.warn(`Could not load a landmark image for ${city}:`, error);
+        const fallback = CITY_IMAGE_FALLBACKS[key];
+
+        if (fallback) {
+            citySceneCache.set(key, fallback);
+            image.src = fallback;
+        } else {
+            image.removeAttribute("src");
+            console.warn(`Could not load landmark image for ${city}:`, error);
+        }
     }
 }
 
