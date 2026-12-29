@@ -9,7 +9,7 @@ box.innerHTML = `
 <section class="card"><h3>Was our advice right?</h3><p>After a watched plan's time, tell us what happened. We count the misses too.</p><p id="trust" class="fx-answer" role="status"></p></section>
 <section class="card"><h3>Daily-life scores</h3><p>For the next daytime hour, out of 10</p><div id="scores" class="api-grid"></div></section>
 <section class="card"><h3>Heat, rain and air</h3><div id="safety" class="alerts-grid"></div></section>
-<section class="card"><h3>Ask by voice</h3><p>Ask about rain, temperature or wind. You can also type.</p>
+<section class="card"><h3>Ask by voice</h3><p>Ask about weather, rain, temperature, humidity, wind, air quality, UV, sunrise and more. You can also type.</p>
  <form id="voiceForm" class="chat-form"><select id="lang" aria-label="Language"><option value="en-IN">English</option><option value="hi-IN">हिन्दी</option><option value="mr-IN">मराठी</option></select><input id="voiceInput" aria-label="Your question" placeholder="Aaj baarish hogi kya?"><button type="button" class="btn" id="mic">Speak</button><button class="btn btn-primary">Ask</button></form>
  <p id="voiceOut" class="fx-answer" role="status"></p></section>
 <section class="card"><h3>Weather time machine</h3><p>Pure fiction, not a forecast.</p><div class="chat-form"><input type="date" id="future" value="2050-06-15" aria-label="Future date"><button type="button" class="btn" id="travel">Imagine that sky</button></div><p id="futureOut" class="fx-answer"></p></section>`;
@@ -104,9 +104,9 @@ async function load(wanted) {
       if (!g) throw new Error("city not found");
       const q = `latitude=${g.latitude}&longitude=${g.longitude}&timezone=auto`;
       const [w, a] = await Promise.all([
-        json(`https://api.open-meteo.com/v1/forecast?${q}&forecast_days=3&hourly=temperature_2m,precipitation_probability,precipitation,wind_speed_10m,relative_humidity_2m,weather_code`),
+        json(`https://api.open-meteo.com/v1/forecast?${q}&forecast_days=3&hourly=temperature_2m,precipitation_probability,precipitation,wind_speed_10m,relative_humidity_2m,weather_code,apparent_temperature,surface_pressure,visibility,uv_index&daily=sunrise,sunset`),
         json(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}&current=us_aqi`).catch(() => null)]);
-      next = { place: [g.name, g.admin1, g.country].filter(Boolean).join(", "), offset: w.utc_offset_seconds, h: w.hourly, aqi: a?.current?.us_aqi };
+      next = { place: [g.name, g.admin1, g.country].filter(Boolean).join(", "), offset: w.utc_offset_seconds, h: w.hourly, d: w.daily, aqi: a?.current?.us_aqi };
     }
     if (mine !== ticket) return;
     data = next;
@@ -176,19 +176,76 @@ el("planForm").onsubmit = (e) => {
 function answer() {
   const out = el("voiceOut"), q = el("voiceInput").value.toLowerCase(), lang = el("lang").value.slice(0, 2);
   if (!data) return (out.textContent = "The forecast isn't ready yet.");
-  const h = at(nowIndex());
-  const topic = /rain|baa?rish|paus|बारिश|पाऊस/.test(q) ? "rain" : /temp|hot|cold|garmi|तापमान|गर्मी/.test(q) ? "t" : /wind|hawa|vara|हवा|वारा/.test(q) ? "wind" : null;
-  if (!topic) return (out.textContent = "I can answer about rain, temperature or wind.");
-  if (/tomorrow|उद्या|udya/.test(q) || /\bkal\b|कल/.test(q)) return (out.textContent = "I only answer about current conditions here. Use the planner for tomorrow.");
-  const ahead = [...Array(12)].map((_, k) => at(nowIndex() + k).rain).filter((x) => has(x));
-  const v = topic === "rain" ? (ahead.length ? Math.max(...ahead) : null) : h[topic];
-  if (!has(v)) return (out.textContent = "That information isn't available.");
-  const n = Math.round(topic === "t" && f() ? v * 9 / 5 + 32 : v), say = {
-    en: { rain: `Highest rain chance in the next 12 hours is ${n} percent.`, t: `It is about ${n} degrees Celsius now.`, wind: `Wind is about ${n} kilometres per hour.` },
-    hi: { rain: `अगले 12 घंटों में बारिश की अधिकतम संभावना ${n} प्रतिशत है।`, t: `अभी तापमान लगभग ${n} डिग्री सेल्सियस है।`, wind: `हवा की गति लगभग ${n} किलोमीटर प्रति घंटा है।` },
-    mr: { rain: `पुढील 12 तासांत पावसाची कमाल शक्यता ${n} टक्के आहे.`, t: `सध्या तापमान सुमारे ${n} अंश सेल्सिअस आहे.`, wind: `वाऱ्याचा वेग ताशी सुमारे ${n} किलोमीटर आहे.` } };
-  out.textContent = f() ? say[lang][topic].replace("Celsius", "Fahrenheit").replace("सेल्सियस", "फ़ारेनहाइट").replace("सेल्सिअस", "फॅरेनहाइट") : say[lang][topic];
-  if (window.speechSynthesis) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(out.textContent); u.lang = el("lang").value; speechSynthesis.speak(u); }
+  const L = (en, hi, mr) => ({ en, hi, mr })[lang];
+  const topic = [
+    ["out", /outing|go(ing)? out|outside|picnic|trip|travel|ghum|bahar|baher|firay|घूम|बाहर|पिकनिक|फिरा|बाहेर|सहल/], ["feels", /feels?\b|महसूस|जाणव/], ["sunrise", /sunrise|सूर्योदय|सनराइज/], ["sunset", /sunset|सूर्यास्त|सनसेट/],
+    ["uv", /\buv\b|ultraviolet|यूवी|यूव्ही|अतिनील/], ["hum", /humid|nami\b|नमी|आर्द्रता|दमट|ह्यूमिडिटी/],
+    ["aqi", /air quality|\baqi\b|pollution|प्रदूषण|गुणवत्ता/], ["pressure", /pressure|दबाव|दाब|प्रेशर/],
+    ["vis", /visibility|दृश्यता|दृश्यमानता|विजिबिलिटी/],
+    ["rain", /rain|umbrella|baa?rish|barsaat|paus|pavsa|बारिश|बरसात|छाता|पाऊस|पावस|छत्री/],
+    ["wind", /wind|hawa(?!man)|vara|हवा(?!मान)|वारा|वाऱ/],
+    ["t", /temp|hot|cold|warm|garmi|thand|तापमान|गर्मी|गरमी|गरम|ठंड|थंड|उकाड/],
+    ["sky", /weather|forecast|sky|cloud|mausam|havaman|मौसम|हवामान|बादल|ढग/]
+  ].find(([, re]) => re.test(q))?.[0];
+  const say = (text) => {
+    out.textContent = text;
+    if (!window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text), all = speechSynthesis.getVoices(), find = (c) => all.find((x) => x.lang.toLowerCase().startsWith(c));
+    const voice = find(lang) || (lang === "mr" && find("hi"));
+    u.lang = voice ? voice.lang : el("lang").value; if (voice) u.voice = voice;
+    speechSynthesis.speak(u);
+  };
+  if (!topic) return say(L("Ask me about weather, rain, temperature, feels like, humidity, wind, air quality, UV, pressure, visibility, sunrise or sunset.", "मौसम, बारिश, तापमान, नमी, हवा, वायु गुणवत्ता, यूवी, दबाव, दृश्यता, सूर्योदय या सूर्यास्त के बारे में पूछें।", "हवामान, पाऊस, तापमान, आर्द्रता, वारा, हवेची गुणवत्ता, यूव्ही, दाब, दृश्यमानता, सूर्योदय किंवा सूर्यास्त याबद्दल विचारा."));
+  const none = L("That information isn't available.", "यह जानकारी उपलब्ध नहीं है।", "ही माहिती उपलब्ध नाही.");
+  const sky = (c) => !has(c) ? "" : c >= 95 ? L("thunderstorm", "आंधी-तूफान", "वादळी पाऊस") : (c >= 71 && c <= 77) || c === 85 || c === 86 ? L("snow", "बर्फबारी", "बर्फवृष्टी") : c >= 61 ? L("rain", "बारिश", "पाऊस") : c >= 51 ? L("drizzle", "बूंदाबांदी", "रिमझिम पाऊस") : c >= 45 ? L("fog", "कोहरा", "धुके") : c === 3 ? L("cloudy", "बादल", "ढगाळ वातावरण") : c === 2 ? L("partly cloudy", "आंशिक बादल", "अंशतः ढगाळ") : L("clear sky", "साफ आसमान", "निरभ्र आकाश");
+  const temp = (c) => `${Math.round(f() ? c * 9 / 5 + 32 : c)} ${f() ? L("degrees Fahrenheit", "डिग्री फ़ारेनहाइट", "अंश फॅरेनहाइट") : L("degrees Celsius", "डिग्री सेल्सियस", "अंश सेल्सिअस")}`;
+  const i = nowIndex(), H = data.h;
+  const tomorrow = /tomorrow|उद्या|udya|\bkal\b|(^|\s)कल(\s|$)/.test(q);
+  if (topic === "out") {
+    const date = new Date(Date.parse(H.time[i].slice(0, 10)) + (tomorrow ? 864e5 : 0)).toISOString().slice(0, 10);
+    const hours = H.time.map((time, k) => k).filter((k) => k >= i && H.time[k].startsWith(date) && +H.time[k].slice(11, 13) >= 7 && +H.time[k].slice(11, 13) <= 18).map(at);
+    if (!hours.length) return say(L("Today's daytime is over. Ask about tomorrow.", "आज का दिन खत्म हो गया है। कल के बारे में पूछें।", "आजचा दिवस संपला आहे. उद्याबद्दल विचारा."));
+    const rated = hours.map((h) => judge(h, "run"));
+    if (rated.some((r) => !r)) return say(none);
+    const good = hours.filter((h, k) => rated[k].score >= 8), max = (key) => Math.round(Math.max(...hours.map((h) => h[key])));
+    const storm = hours.some((h) => h.code >= 95);
+    const best = good.length ? good[0].time.slice(11, 16) : "";
+    const verdict = good.length === hours.length ? L("Yes, you can go.", "हाँ, आप जा सकते हैं।", "हो, तुम्ही जाऊ शकता.")
+      : good.length ? L(`You can go, but be careful. A good time starts at ${best}.`, `जा सकते हैं, पर सावधानी रखें। अच्छा समय ${best} बजे से है।`, `जाऊ शकता, पण काळजी घ्या. चांगली वेळ ${best} वाजल्यापासून आहे.`)
+      : L("Better not go.", "बाहर न जाना बेहतर है।", "बाहेर न जाणे चांगले.");
+    const warn = storm ? L(" Thunderstorm is expected.", " आंधी-तूफान की संभावना है।", " वादळाची शक्यता आहे.") : "";
+    return say(`${verdict}${warn} ${L(`Rain chance up to ${max("rain")} percent, temperature up to ${temp(max("t"))}, wind up to ${max("wind")} kilometres per hour.`, `बारिश की संभावना ${max("rain")} प्रतिशत तक, तापमान ${temp(max("t"))} तक, हवा ${max("wind")} किलोमीटर प्रति घंटा तक।`, `पावसाची शक्यता ${max("rain")} टक्क्यांपर्यंत, तापमान ${temp(max("t"))} पर्यंत, वारा ताशी ${max("wind")} किलोमीटरपर्यंत.`)}`);
+  }
+  if (tomorrow && !["sunrise", "sunset"].includes(topic)) {
+    if (!["rain", "wind", "t", "sky"].includes(topic)) return say(L("For tomorrow I can tell weather, rain, temperature, wind, sunrise and sunset.", "कल के लिए मैं मौसम, बारिश, तापमान, हवा, सूर्योदय और सूर्यास्त बता सकता हूँ।", "उद्यासाठी मी हवामान, पाऊस, तापमान, वारा, सूर्योदय आणि सूर्यास्त सांगू शकतो."));
+    const day = new Date(Date.parse(H.time[i].slice(0, 10)) + 864e5).toISOString().slice(0, 10);
+    const pick = (key) => H[key].filter((x, k) => H.time[k].startsWith(day) && has(x));
+    const t = pick("temperature_2m"), r = pick("precipitation_probability"), w = pick("wind_speed_10m"), noon = H.weather_code[H.time.indexOf(`${day}T12:00`)];
+    if (!t.length || !r.length || !w.length) return say(none);
+    return say(L(`Tomorrow: ${sky(noon)}, ${temp(Math.min(...t))} to ${temp(Math.max(...t))}, rain chance ${Math.max(...r)} percent, wind up to ${Math.round(Math.max(...w))} kilometres per hour.`, `कल: ${sky(noon)}, तापमान ${temp(Math.min(...t))} से ${temp(Math.max(...t))}, बारिश की संभावना ${Math.max(...r)} प्रतिशत, हवा ${Math.round(Math.max(...w))} किलोमीटर प्रति घंटा तक।`, `उद्या: ${sky(noon)}, तापमान ${temp(Math.min(...t))} ते ${temp(Math.max(...t))}, पावसाची शक्यता ${Math.max(...r)} टक्के, वारा ताशी ${Math.round(Math.max(...w))} किलोमीटरपर्यंत.`));
+  }
+  if (topic === "sunrise" || topic === "sunset") {
+    const time = data.d?.[topic]?.[tomorrow ? 1 : 0]?.slice(11, 16);
+    if (!time) return say(none);
+    return say(topic === "sunrise" ? L(`Sunrise is at ${time}.`, `सूर्योदय ${time} बजे है।`, `सूर्योदय ${time} वाजता आहे.`) : L(`Sunset is at ${time}.`, `सूर्यास्त ${time} बजे है।`, `सूर्यास्त ${time} वाजता आहे.`));
+  }
+  const ahead = H.precipitation_probability.slice(i, i + 12).filter((x) => has(x));
+  const v = { t: H.temperature_2m[i], sky: H.temperature_2m[i], feels: H.apparent_temperature?.[i], hum: H.relative_humidity_2m[i], wind: H.wind_speed_10m[i], rain: ahead.length ? Math.max(...ahead) : null, uv: H.uv_index?.[i], pressure: H.surface_pressure?.[i], vis: H.visibility?.[i], aqi: data.aqi }[topic];
+  if (!has(v)) return say(none);
+  const n = Math.round(v), km = Math.round(v / 1000);
+  say({
+    t: () => L(`It is about ${temp(v)} now.`, `अभी तापमान लगभग ${temp(v)} है।`, `सध्या तापमान सुमारे ${temp(v)} आहे.`),
+    sky: () => L(`Right now: ${sky(H.weather_code[i])}, ${temp(v)}.`, `अभी: ${sky(H.weather_code[i])}, ${temp(v)}।`, `सध्या: ${sky(H.weather_code[i])}, ${temp(v)}.`),
+    feels: () => L(`It feels like ${temp(v)}.`, `${temp(v)} जैसा महसूस हो रहा है।`, `${temp(v)} असल्यासारखे जाणवत आहे.`),
+    hum: () => L(`Humidity is ${n} percent.`, `नमी ${n} प्रतिशत है।`, `आर्द्रता ${n} टक्के आहे.`),
+    wind: () => L(`Wind is about ${n} kilometres per hour.`, `हवा की गति लगभग ${n} किलोमीटर प्रति घंटा है।`, `वाऱ्याचा वेग ताशी सुमारे ${n} किलोमीटर आहे.`),
+    rain: () => L(`Highest rain chance in the next 12 hours is ${n} percent.`, `अगले 12 घंटों में बारिश की अधिकतम संभावना ${n} प्रतिशत है।`, `पुढील 12 तासांत पावसाची कमाल शक्यता ${n} टक्के आहे.`),
+    uv: () => L(`UV index is ${n}.`, `यूवी इंडेक्स ${n} है।`, `यूव्ही निर्देशांक ${n} आहे.`),
+    pressure: () => L(`Air pressure is ${n} hectopascals.`, `वायु दबाव ${n} हेक्टोपास्कल है।`, `हवेचा दाब ${n} हेक्टोपास्कल आहे.`),
+    vis: () => L(`Visibility is about ${km} kilometres.`, `दृश्यता लगभग ${km} किलोमीटर है।`, `दृश्यमानता सुमारे ${km} किलोमीटर आहे.`),
+    aqi: () => L(`Air quality index is ${n}.`, `वायु गुणवत्ता सूचकांक ${n} है।`, `हवा गुणवत्ता निर्देशांक ${n} आहे.`)
+  }[topic]());
 }
 el("savePlan").onclick = () => {
   if (!draft) return;
