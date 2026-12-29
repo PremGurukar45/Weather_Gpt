@@ -1,0 +1,40 @@
+/* Compact layout for every page */
+.content{padding:14px 18px}
+.topbar{padding:8px 18px;gap:10px}
+.topbar h1{font-size:20px}
+.topbar input,.topbar button{min-height:36px}
+.card{padding:14px;border-radius:14px}
+.card>.card-header{margin-bottom:8px}
+.stat-value{font-size:20px;margin-top:2px}
+.empty-state{padding:12px}
+.alert-card{padding:10px 12px}
+.features{gap:10px}
+.sidebar-nav{gap:8px}
+.nav-group{gap:1px}
+.nav-group-label{font-size:11px}
+.nav-item{padding-block:7px;font-size:14px}
+.brand-name{font-size:16px}
+.brand-logo svg{width:24px;height:24px}
+.status-banner{padding-block:6px}
+.status-banner-wrap:has(.success-text){display:none}
+html body #view-dashboard .weather-hero{min-height:clamp(320px,30vw,420px)!important;padding:16px 20px!important}
+#view-dashboard .hero-temp{font-size:clamp(56px,6vw,84px);line-height:1}
+#view-dashboard .hero-unit{font-size:20px;margin-top:8px}
+#view-dashboard .hero-icon-wrap svg{width:56px;height:56px}
+#view-dashboard .hourly{margin-top:10px;padding:10px 14px}
+#view-dashboard .hourly ol{margin-top:6px}
+#view-dashboard .hourly li{gap:2px}
+#view-dashboard .hourly li span:nth-child(2){font-size:20px}
+#view-dashboard .stats-grid{margin-block:10px}
+#view-dashboard .stats-grid::before{padding-top:10px}
+#view-dashboard .stats-grid>.card{padding:8px 14px 10px}
+#view-dashboard .lower{gap:10px;margin-bottom:10px}
+#view-dashboard .lower>*{padding:12px 14px}
+#view-dashboard .lower .ring{gap:4px}
+#view-dashboard .lower .ring i{width:56px;height:56px;font-size:13px}
+@media(min-width:1000px){.app-shell:not(.sidebar-collapsed),body:not(.sidebar-collapsed) .app{grid-template-columns:210px minmax(0,1fr)}}
+@media(max-width:700px){
+  .content{padding:10px}
+  .topbar{padding:8px 10px}
+  html body #view-dashboard .weather-hero{min-height:0!important;padding:230px 14px 14px!important}
+}
