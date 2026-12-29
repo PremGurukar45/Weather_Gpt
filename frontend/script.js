@@ -6,8 +6,10 @@
 const STORAGE_KEY = "weathergpt_settings_v2";
 const CHAT_STORAGE_KEY = "weathergpt_chat_history_v1";
 
+const IS_LOCAL = /^$|^(localhost$|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
+
 const DEFAULT_SETTINGS = {
-    baseUrl: `http://${/^(localhost|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname) ? location.hostname : "127.0.0.1"}:8000`,
+    baseUrl: IS_LOCAL ? `http://${location.hostname || "127.0.0.1"}:8000` : "https://weathergpt-backend-pkcy.onrender.com",
     defaultCity: "Nagpur",
     unit: "C",
     darkMode: true,
@@ -24,6 +26,8 @@ const VIEW_TITLES = {
 };
 
 let settings = loadSettings();
+// A live page must never use a saved local address.
+if (!IS_LOCAL && /localhost|127\.0\.0\.1/.test(settings.baseUrl)) settings.baseUrl = DEFAULT_SETTINGS.baseUrl;
 let activeCity = settings.defaultCity;
 let forecastDays = 7;
 let lastWeatherData = null;
