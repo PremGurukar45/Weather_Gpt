@@ -351,6 +351,7 @@ function renderTrendChart(days) {
 function renderForecast(payload) {
     lastForecastPayload = payload;
     const days = extractDaysArray(payload);
+    if (days?.length && days.length < 7 && !payload.filled) fillWeek(payload, days);
     const preview = $("forecastPreview");
     const grid = $("forecastGrid");
     preview.innerHTML = "";
@@ -894,3 +895,21 @@ setInterval(updateClock, 1000);
 renderChatHistory();
 bindEvents();
 bootstrapData();
+
+/* The backup provider gives 3 days, so get the remaining days from Open-Meteo. */
+async function fillWeek(payload, days) {
+    try {
+        let place = payload.location;
+        if (!place?.latitude) {
+            const name = encodeURIComponent(String(activeCity).split(",")[0]);
+            place = (await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${name}&count=1`)).json()).results[0];
+        }
+        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7&timezone=auto`);
+        const d = (await res.json()).daily;
+        const text = (c) => c >= 95 ? "Thunderstorm" : (c >= 71 && c <= 77) || c === 85 || c === 86 ? "Snow" : c >= 61 ? "Rain" : c >= 51 ? "Drizzle" : c >= 45 ? "Fog" : c === 3 ? "Cloudy" : c === 2 ? "Partly cloudy" : "Clear";
+        const extra = d.time.map((date, i) => ({ date, max_temp: d.temperature_2m_max[i], min_temp: d.temperature_2m_min[i], rain_probability: d.precipitation_probability_max[i], description: text(d.weather_code[i]) }))
+            .filter((day) => day.date > String(days[days.length - 1].date));
+        if (lastForecastPayload !== payload || !extra.length) return;
+        renderForecast({ filled: true, daily: [...days, ...extra] });
+    } catch { /* keep the days the server sent */ }
+}
