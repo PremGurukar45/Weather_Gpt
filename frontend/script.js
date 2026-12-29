@@ -250,6 +250,103 @@ async function checkHealth(announce = false) {
 
 /* ---------------- /WEATHER ---------------- */
 
+
+/* ---------------- ONE CURATED LANDMARK IMAGE PER CITY ---------------- */
+
+const CITY_LANDMARKS = {
+    "mumbai": "Taj Mahal Palace Mumbai",
+    "pune": "Sinhagad Fort Pune",
+    "nagpur": "Deekshabhoomi Nagpur",
+    "jaipur": "Hawa Mahal Jaipur",
+    "delhi": "India Gate New Delhi",
+    "agra": "Taj Mahal Agra",
+    "bengaluru": "Vidhana Soudha Bengaluru",
+    "bangalore": "Vidhana Soudha Bengaluru",
+    "hyderabad": "Charminar Hyderabad",
+    "kolkata": "Victoria Memorial Kolkata",
+    "chennai": "Marina Beach Chennai",
+    "ahmedabad": "Sabarmati Riverfront Ahmedabad",
+    "udaipur": "Lake Pichola Udaipur",
+    "varanasi": "Dashashwamedh Ghat Varanasi",
+    "srinagar": "Dal Lake Srinagar",
+    "amritsar": "Golden Temple Amritsar",
+    "mysuru": "Mysore Palace Mysuru",
+    "mysore": "Mysore Palace Mysuru",
+    "jodhpur": "Mehrangarh Fort Jodhpur",
+    "jaisalmer": "Jaisalmer Fort",
+    "lucknow": "Bara Imambara Lucknow",
+    "bhopal": "Taj ul Masajid Bhopal",
+    "guwahati": "Kamakhya Temple Guwahati",
+    "madurai": "Meenakshi Amman Temple Madurai",
+    "visakhapatnam": "RK Beach Visakhapatnam",
+    "vizag": "RK Beach Visakhapatnam",
+    "nashik": "Trimbakeshwar Temple Nashik",
+    "paris": "Eiffel Tower Paris",
+    "london": "Big Ben Westminster London",
+    "new york": "Statue of Liberty New York",
+    "tokyo": "Tokyo Tower Japan",
+    "dubai": "Burj Khalifa Dubai",
+    "singapore": "Marina Bay Sands Singapore",
+    "rome": "Colosseum Rome",
+    "sydney": "Sydney Opera House",
+    "cape town": "Table Mountain Cape Town"
+};
+
+const citySceneCache = new Map();
+
+async function setCityScene(cityName) {
+    const image = document.getElementById("citySceneImage");
+    if (!image) return;
+
+    const city = String(cityName || "").trim();
+    if (!city) return;
+
+    const key = city.toLowerCase();
+    const landmark = CITY_LANDMARKS[key] || `${city} famous landmark cityscape`;
+    image.alt = `${landmark} — ${city}`;
+
+    if (citySceneCache.has(key)) {
+        image.src = citySceneCache.get(key);
+        return;
+    }
+
+    // Search Wikimedia Commons for a landmark-specific photograph.
+    // The query is fixed to the selected city's best-known attraction;
+    // it does not vary with weather or time of day.
+    const params = new URLSearchParams({
+        action: "query",
+        generator: "search",
+        gsrsearch: `filetype:bitmap ${landmark}`,
+        gsrnamespace: "6",
+        gsrlimit: "8",
+        prop: "imageinfo",
+        iiprop: "url",
+        iiurlwidth: "1800",
+        format: "json",
+        origin: "*"
+    });
+
+    try {
+        const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`);
+        if (!response.ok) throw new Error("Image search unavailable");
+        const payload = await response.json();
+        const pages = Object.values(payload?.query?.pages || {});
+        const candidate = pages.find((page) => {
+            const title = String(page.title || "").toLowerCase();
+            return /\.(jpe?g|png|webp)$/i.test(title) && page.imageinfo?.[0]?.thumburl;
+        });
+        const imageUrl = candidate?.imageinfo?.[0]?.thumburl;
+        if (!imageUrl) throw new Error("No landmark photo found");
+
+        citySceneCache.set(key, imageUrl);
+        image.src = imageUrl;
+    } catch (error) {
+        // Keep the existing weather hero gradient if no verified photo is returned.
+        image.removeAttribute("src");
+        console.warn(`Could not load a landmark image for ${city}:`, error);
+    }
+}
+
 function renderCurrentWeather(data, requestedCity) {
     lastWeatherData = data;
     const city = firstDefined(data, ["city", "name", "location"], requestedCity);
@@ -264,6 +361,7 @@ function renderCurrentWeather(data, requestedCity) {
     const sunset = firstDefined(data, ["sunset"]);
 
     updateActiveCityUI(city);
+    setCityScene(city);
 
     $("temperature").textContent = temp === null ? "--" : temp;
     $("temperatureUnit").textContent = tempSuffix();
